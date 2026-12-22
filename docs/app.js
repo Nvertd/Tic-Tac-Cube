@@ -173,7 +173,7 @@ const saveMe = d => { me.name = d.name.trim(); me.avatar = d.avatar; for (const 
 const profile = () => ({ name: me.name, avatar: me.avatar });
 
 function dialog(...kids) {
-  const d = el('dialog', { onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, el('div', {}, kids.flat().map(k => typeof k === 'function' ? k(() => d.close()) : k)));
+  const d = el('dialog', { onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, el('div', {}, kids.map(k => typeof k === 'function' ? k(() => d.close()) : k)));
   d.tabIndex = -1;
   document.body.append(d);
   d.showModal();
@@ -196,9 +196,9 @@ function howTo() {
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 function changeLog() {
-  const day = date => new Date(date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  dialog(el('h2', {}, t('changeLog')), CHANGES.map(({ date, items }) => el('section.changes', {}, el('h3', {}, day(date)),
-    el('dl', {}, items.map(([a, b]) => el('div', {}, el('dt', {}, a), el('dd', {}, b)))))),
+  const day = date => new Date(date + 'T12:00').toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+  dialog(el('h2', {}, t('changeLog')),
+    el('ol.timeline', { tabIndex: 0, ariaLabel: t('changeLog') }, CHANGES.map(([date, title], i) => el('li', {}, el('time', { dateTime: date }, date === CHANGES[i - 1]?.[0] ? '' : day(date)), el('span', {}, title)))),
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 
