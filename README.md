@@ -1,0 +1,43 @@
+# Tic Tac Cube
+
+*Made by Nvertd with Claude*
+
+Online tic tac toe in three dimensions, for two friends.
+Play at https://nvertd.github.io/Tic-Tac-Cube/
+
+- The cube is 4×4×4 or 5×5×5, with gravity on or off. The host chooses in the room.
+- Fill a straight line across the whole cube to win. Any direction counts.
+- With gravity, a piece drops to the lowest empty cell of its column.
+- After the first piece, the second player can take it over instead of playing.
+- When every line holds pieces of both players, the game is a draw.
+
+## Hosting
+
+The page in `docs/` is served by GitHub Pages (`main`, `/docs`). A Cloudflare Worker with
+one Durable Object per room checks every move. Its address is in `docs/config.js`.
+
+## Try it on your computer
+
+    npm install
+    npm run dev      # needs Node 22+
+
+Open the address it prints in two tabs. Each tab is a separate player.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `docs/game.js` | Rules only |
+| `docs/cube.js` | The 3D view |
+| `docs/room.js` | The referee: players, settings and turns |
+| `docs/net.js` | Connection to the game server |
+| `docs/app.js`, `docs/style.css` | Interface |
+| `docs/strings.js` | All text |
+| `docs/names.js` | Random player names |
+| `worker/index.js` | Cloudflare wrapper around `room.js` |
+
+After changing anything in `docs/`, run `npm run stamp` so browsers load the new files
+straight away. Tests: `npm test`.
+
+`docs/vendor` holds three.js (MIT; only the parts used here, bundled with esbuild),
+qrcode-generator (MIT, Kazuhiko Arase) and the Red Hat Display font.
