@@ -3,7 +3,7 @@ import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { t } from './strings.js';
 import { randomName } from './names.js';
-import { LOG_BRANCH, REPORT_REPO } from './config.js';
+import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
 import { cleanName, NAME_MAX } from './room.js';
 import qrcode from './vendor/qrcode.js';
 
@@ -59,6 +59,7 @@ const DICE = '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9v.01
 const GEAR = '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>';
 const STOP = '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx=".5"/>';
 const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', CROWN = '<path d="M4 18h16M4.5 14.5 3 6.5l5 3.5 4-6 4 6 5-3.5-1.5 8z"/>';
+const HOUSE = '<path d="M3.5 11.5 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/>';
 const EXIT = '<path d="M14 4H6v16h8M11 12h10M17.5 8.5 21 12l-3.5 3.5"/>', BUG = '<path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3.5 13H8M16 13h4.5M4 19l4-2M20 19l-4-2"/>';
 // Words on wide screens, icons on phones.
 const tool = (path, label, onclick, cls = '') => el('button.link.tool' + cls, { onclick, title: label, ariaLabel: label }, icon(path), el('span.word', {}, label));
@@ -439,7 +440,8 @@ function home(error) {
     err.textContent = t('err_code');
     err.hidden = false;
   };
-  screen(el('.home', {}, el('.corner', {}, themeButton()), el('div.homebox.split', {},
+  const games = el('a.link.iconbtn', { href: GAMES_URL, title: t('allGames'), ariaLabel: t('allGames') }, icon(HOUSE));
+  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, themeButton()), el('div.homebox.split', {},
     el('.brand', {}, showpiece(), el('h1', {}, t('title')), credit(), el('p', {}, t('tagline'))),
     el('.setup', {}, profileFields(draft), err,
     el('.actions', {},

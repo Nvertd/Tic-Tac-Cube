@@ -516,6 +516,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     if (!w || !h || (w === W && h === H)) return;
     W = w;
     H = h;
+    theme(); // colors can only be read once this is on the page
     renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
     fill();
     if (n) {
