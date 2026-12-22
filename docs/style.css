@@ -157,10 +157,11 @@ summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 .roster .mark { width: 20px; flex: none; }
 
 .showpiece { position: relative; height: 190px; width: min(100%, 240px); margin: -10px 0 -4px -24px; }
-.showpiece canvas, .space canvas { position: absolute; inset: 0; display: block; }
+.showpiece canvas, .space canvas { position: absolute; display: block; }
+.space canvas { transition: clip-path .3s; }
 
 /* ---- Table ---- */
-.game { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+.game { overflow: clip; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
 .top { display: flex; justify-content: flex-end; gap: 6px 18px; padding: 10px 20px; }
 .tool .icon { display: none; }
 .table { --size: min(100vw - 480px, 100dvh - 214px, 760px); --gap: 12px; display: grid; justify-content: center; align-content: center; align-items: center; gap: 14px 44px; padding: 0 20px 24px;
@@ -219,6 +220,7 @@ summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 .cell.w0 { color: var(--x); } .cell.w1 { color: var(--o); }
 .mark.fall { animation: fall .5s cubic-bezier(.5, 0, .9, .6); }
 @keyframes fall { from { transform: translateY(var(--from)); } 70% { transform: none; animation-timing-function: ease-out; } 84% { transform: translateY(-9%); animation-timing-function: ease-in; } }
+.status, .views, .person, .top { z-index: 1; } /* above the cube, which reaches past its place */
 .views { grid-area: views; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(100%, 460px); justify-self: center; }
 .views .icon svg { width: 20px; height: 20px; stroke-width: 2; }
 .status .take { min-height: 36px; margin-left: 10px; font-size: 1rem; box-shadow: inset 0 0 0 2px var(--pick); }

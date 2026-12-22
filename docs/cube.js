@@ -11,13 +11,13 @@ const FOV = 28, TAN = Math.tan(FOV * Math.PI / 360);
 const MOVE_MS = 450; // the camera's trip between views
 // Every size in one place. Lengths count in squares of the cube, so .5 is half a square.
 export const LOOK = {
-  cube: 1, // the free cube, against a size that just fits
-  layers: 1, // the separated layers, against a size that just fits
+  cube: 1.15, // the free cube, against a size that just fits
+  layers: .99, // the separated layers, against a size that just fits
   gap: 2.5, // space between layers on 4x4x4; larger cubes scale it up
-  lean: 12, // degrees the view turns toward a chosen layer
-  closeMouse: 0, closeTouch: 1, // how far the view moves in on a chosen layer, from 0 to 1
-  piece: 1, thick: .075, glow: .043, // piece size, stroke and the outline of the last piece
-  dot: .045, frame: .05, beam: .05, square: .88, // empty cells, layer borders, winning line, yellow squares
+  lean: 20, // degrees the view turns toward a chosen layer
+  closeMouse: .35, closeTouch: 1, // how far the view moves in on a chosen layer, from 0 to 1
+  piece: .83, thick: .055, glow: .03, // piece size, stroke and the outline of the last piece
+  dot: .035, frame: .05, beam: .05, square: .88, // empty cells, layer borders, winning line, yellow squares
   number: 15, // layer numbers, in pixels
 };
 export const DROP_MS = 520; // a piece falling into place
@@ -89,7 +89,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   };
   let ink = {}, n = 0, spots = [], plates = [[], [], []], labels = [], box, floor, glows = [], ghosts = [], pads = [], beam, extra = [];
   let mode = 'cube', axis = 0, layer = 0, hover = -1, pickable = null, targets = null, me = 0, aim = null, line = null, lineAt = 0, lastCell = null;
-  let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, dirty = true, raf = 0, dead = false;
+  let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, over = 0, dirty = true, raf = 0, dead = false;
   // Everything about the view that can move smoothly. s: how far apart the layers are,
   // p: how visible each set of layers is, f: how grayed out all but the chosen layer are.
   let v = { ...START, d: 20, tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 }, move = null;
@@ -257,6 +257,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     const to = goalFor();
     v.az = to.az + ((v.az - to.az + 540) % 360 + 360) % 360 - 180; // turn the short way round
     if (instant || calm.matches) { Object.assign(v, to); move = null; } else move = { from: { ...v }, to, at: performance.now() };
+    trim();
     canvas.style.cursor = m === 'cube' && onTap ? 'grab' : '';
     wake();
   }
@@ -361,24 +362,28 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   }
 
   function placeLabels() {
-    const on = mode !== 'cube' && v['p' + axis] > .7;
-    labels.forEach((b, k) => {
+    const on = mode !== 'cube' && v['p' + axis] > .7, taken = [];
+    // Nearest to the chosen layer first: moved in on it, numbers beyond the edge would pile up there.
+    const order = [...labels.keys()].sort((a, b) => Math.abs(a - layer) - Math.abs(b - layer));
+    for (const k of order) {
+      const b = labels[k];
       b.hidden = !on;
-      if (!on) return;
+      if (!on) continue;
       const can = !!pickable?.[axis][k];
       b.classList.toggle('can', can && (mode === 'split' || k === layer));
       b.classList.toggle('hot', hover === k || (mode === 'pick' && k === layer));
       b.setAttribute('aria-label', layerLabel(axis, k));
       let best = null; // beside the corner that sticks out: left for horizontal layers, below for the others
       for (const x of [-.5, .5]) for (const y of [-.5, .5]) {
-        const p = plates[axis][k].root.localToWorld(A.set(x * n, y * n, 0)).project(camera), sx = (p.x + 1) / 2 * W, sy = (1 - p.y) / 2 * H;
+        const p = plates[axis][k].root.localToWorld(A.set(x * n, y * n, 0)).project(camera), sx = (p.x + 1) / 2 * (W + 2 * over) - over, sy = (1 - p.y) / 2 * (H + 2 * over) - over;
         if (!best || (axis === 0 ? sx < best[0] : sy > best[1])) best = [sx, sy];
       }
-      const [x, y] = [best[0] - (axis === 0 ? 17 : 0), best[1] + (axis === 0 ? 0 : 15)];
-      // Moved in on one layer, only its neighbors keep a number, or the rest would pile up at the edge.
-      if (mode === 'pick' && Math.abs(k - layer) > 1 && (x < 0 || y < 0 || x > W || y > H)) { b.hidden = true; return; }
-      b.style.transform = `translate(-50%, -50%) translate(${clamp(x, 14, W - 14)}px, ${clamp(y, 14, H - 14)}px)`;
-    });
+      const x = clamp(best[0] - (axis === 0 ? 17 : 0), 14, W - 14), y = clamp(best[1] + (axis === 0 ? 0 : 15), 14, H - 14);
+      b.hidden = mode === 'pick' && taken.some(([a, c]) => Math.hypot(a - x, c - y) < 26);
+      if (b.hidden) continue;
+      taken.push([x, y]);
+      b.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+    }
   }
 
   let coast = [0, 0], before = 0;
@@ -494,15 +499,25 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   }
   canvas.addEventListener('webglcontextrestored', wake);
 
+  // The canvas reaches a little past its place on the page, so corners of a turning cube
+  // are not cut off. W and H stay the size of the place itself.
+  function fill() {
+    over = Math.round(Math.min(W, H) * .1);
+    renderer.setSize(W + 2 * over, H + 2 * over);
+    canvas.style.left = canvas.style.top = -over + 'px';
+    camera.aspect = W / H;
+    camera.setViewOffset(W, H, -over, -over, W + 2 * over, H + 2 * over);
+    trim();
+  }
+  function trim() { canvas.style.clipPath = `inset(${mode === 'cube' ? 0 : over}px)`; }
+
   const watcher = new ResizeObserver(() => {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h || (w === W && h === H)) return;
     W = w;
     H = h;
     renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-    renderer.setSize(W, H);
-    camera.aspect = W / H;
-    camera.updateProjectionMatrix();
+    fill();
     if (n) {
       const s = spin;
       show(mode, axis, layer, true);
@@ -532,7 +547,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       renderer.setPixelRatio(1);
       renderer.setSize(size, size, false);
       camera.aspect = 1;
-      camera.updateProjectionMatrix();
+      camera.clearViewOffset();
       const [w0, h0] = [W, H];
       W = H = size;
       const flat = { ...side, d: fit(side.az, side.el, boxPoints(n / 2, n / 2, n / 2), 4, 4), tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 };
@@ -540,9 +555,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       const url = canvas.toDataURL();
       [W, H] = [w0, h0];
       renderer.setPixelRatio(was);
-      renderer.setSize(W, H, false);
-      camera.aspect = W / H;
-      camera.updateProjectionMatrix();
+      fill();
       draw(v, performance.now());
       wake();
       return url;
