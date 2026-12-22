@@ -168,7 +168,7 @@ summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 @keyframes stroke { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
 .roster .mark { width: 20px; flex: none; }
 
-.showpiece { position: relative; height: 190px; width: min(100%, 240px); margin: -10px 0 -4px -24px; }
+.showpiece { position: relative; height: 190px; width: min(100%, 240px); margin: -10px 0 14px -24px; }
 .showpiece canvas, .space canvas { position: absolute; display: block; }
 .space canvas { transition: clip-path .3s; }
 
@@ -280,7 +280,7 @@ dialog dt { font-weight: 800; }
 @media (min-width: 861px) {
   .homebox.split { width: min(100%, 980px); grid-template-columns: minmax(0, 1fr) 380px; align-items: center; gap: 80px; }
   .split .brand { gap: 14px; }
-  .split .showpiece { width: 380px; height: 340px; margin: -30px 0 -10px -50px; }
+  .split .showpiece { width: 380px; height: 340px; margin: -30px 0 18px -50px; }
   .split .brand h1 { font-size: 4rem; }
   .split .brand p { font-size: 1.0625rem; }
 }
@@ -288,7 +288,7 @@ dialog dt { font-weight: 800; }
 /* ---- Phones and narrow windows: opponent above the board, you below ---- */
 @media (max-width: 860px) and (max-aspect-ratio: 1/1) {
   .top { padding: 4px 8px; gap: 0; }
-  .showpiece { height: 136px; width: 170px; margin: -14px 0 -4px; justify-self: center; } /* clear of the house icon */
+  .showpiece { height: 136px; width: 170px; margin: -14px 0 10px; justify-self: center; } /* clear of the house icon */
   .home { padding: 20px; }
   .lobby { padding-top: 60px; }
   .lobby .homebox { gap: 12px; }
