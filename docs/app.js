@@ -5,7 +5,7 @@ import { t } from './strings.js';
 import { randomName } from './names.js';
 import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
 import { cleanName, NAME_MAX } from './room.js';
-import { levelOf, TRAITS } from './traits.js';
+import { levelOf, preset, TRAITS } from './traits.js';
 import qrcode from './vendor/qrcode.js';
 
 const BUILD = document.querySelector('meta[name=build]')?.content || 'unknown'; // changes with every update
@@ -302,8 +302,8 @@ function onMessage(msg) {
   if (msg.t === 'avatars') avatars = msg.avatars;
   if (msg.t === 'state') {
     if (!state) { history.replaceState(null, '', '#' + code); store.set('room' + mySlot, code); store.set('last' + mySlot, code); if (msg.debug) net.send({ t: 'note', text: device() }); }
-    state = msg;
     store.set('lastAt' + mySlot, Date.now());
+    if (tuned(msg)) return;
   }
   if (state) render();
 }
@@ -492,36 +492,91 @@ function rulesPicker(host) {
     el('small.muted.about', {}, t('about', { goal: size, m: { 4: [4, 10], 5: [12, 26] }[size][+gravity] })));
 }
 
-// Five notches, 5 strongest. Each is a preset of the traits under Advanced.
+// ---- Bot settings: a level from 1 to 5, 5 strongest. Each level is a preset of the traits.
+// A change shows at once and is then sent. For a moment after it, older values still
+// on their way back from the server are ignored, so the handles never jump back.
 let advanced = false; // whether the traits are showing
-const traitValue = ({ id, max }, v) => id === 'ahead' || id === 'attack' ? (v === max ? t('most') : v ? t('movesAhead')(v) : t('none')) : id === 'precise' ? String(v) : v + '%';
+const tuning = { box: null, drawn: '', held: false, until: 0, server: null, timer: 0, redraw: false };
+const HOLD_MS = 1200;
+function tune(change, message) {
+  Object.assign(state, change);
+  tuning.box?.refresh();
+  tuning.until = Date.now() + HOLD_MS;
+  clearTimeout(tuning.timer);
+  tuning.timer = setTimeout(settle, HOLD_MS);
+  if (message) net.send(message);
+}
+function settle() { // what the server says goes, once the changes have had time to arrive
+  if (!state || !tuning.server || tuning.held || Date.now() < tuning.until - 20) return;
+  Object.assign(state, tuning.server);
+  tuning.box?.refresh();
+}
+const besidesBot = s => JSON.stringify({ ...s, level: 0, traits: 0 });
+// Takes in a new state. True when nothing but the bot settings changed, so the page can stay as it is.
+function tuned(msg) {
+  tuning.server = { level: msg.level, traits: msg.traits };
+  if (state && (tuning.held || Date.now() < tuning.until)) Object.assign(msg, { level: state.level, traits: state.traits });
+  state = msg;
+  if (!tuning.box?.isConnected || tuning.drawn !== besidesBot(msg)) return false;
+  tuning.box.refresh();
+  return true;
+}
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => {
+  if (!tuning.held) return;
+  setTimeout(() => { // after the slider has reported its last change
+    tuning.held = false;
+    tuning.until = Date.now() + HOLD_MS;
+    clearTimeout(tuning.timer);
+    tuning.timer = setTimeout(settle, HOLD_MS);
+    if (tuning.redraw && state) render();
+  });
+});
+const traitValue = ({ id, max }, v) => id === 'ahead' || id === 'attack' ? (v === max ? t('most') : v ? String(v) : t('none')) : id === 'precise' ? String(v) : v + '%';
+function slider(id, name, { min, max, step }, host, events, title) {
+  const value = el('output', { htmlFor: id });
+  const input = el('input', { id, type: 'range', min, max, step, disabled: !host, onpointerdown: () => { tuning.held = host; }, ...events });
+  const set = (v, text) => {
+    if (Number(input.value) !== v) input.value = v;
+    input.style.setProperty('--at', (v - min) / (max - min)); // colors the track up to the handle
+    input.setAttribute('aria-valuetext', value.textContent = text);
+  };
+  return { input, set, value, label: el('label', { htmlFor: id, title: title ?? '' }, name) };
+}
 function levelPicker(host) {
-  const custom = !levelOf(state.traits), pick = () => net.send({ t: 'level', level: Number(range.value) });
-  const range = el('input', { id: 'level', type: 'range', min: 1, max: 5, step: 1, value: state.level, disabled: !host, onchange: pick,
-    onclick: () => { if (custom && Number(range.value) === state.level) pick(); } }); // back to the same preset
-  if (custom) range.setAttribute('aria-valuetext', t('customLevel'));
-  const rows = TRAITS.map(x => {
-    const show = () => { value.textContent = traitValue(x, Number(input.value)); input.setAttribute('aria-valuetext', value.textContent); };
-    const value = el('span.value', {}), input = el('input', { id: 'trait-' + x.id, type: 'range', min: x.min, max: x.max, step: x.step, value: state.traits[x.id], disabled: !host,
-      oninput: show, onchange: () => net.send({ t: 'trait', id: x.id, value: Number(input.value) }) });
-    show();
-    return el('label.trait', { title: t('traits')[x.id][1] }, el('span', {}, t('traits')[x.id][0]), input, value);
+  const pick = () => { const level = Number(master.input.value); tune({ level, traits: preset(level) }, { t: 'level', level }); };
+  const master = slider('level', t('botLevel'), { min: 1, max: 5, step: 1 }, host, { oninput: pick,
+    onclick: () => { if (!levelOf(state.traits)) pick(); } }); // the same level again brings its preset back
+  const traits = TRAITS.map(x => {
+    const [name, about] = t('traits')[x.id], now = () => Number(s.input.value);
+    const s = slider('trait-' + x.id, name, x, host, {
+      oninput: () => { const all = { ...state.traits, [x.id]: now() }; tune({ traits: all, level: levelOf(all) || state.level }); },
+      onchange: () => tune({}, { t: 'trait', id: x.id, value: now() }) }, about);
+    return { x, s, row: el('.slide', {}, el('.slidename', {}, s.label, s.value), s.input) };
   });
   const about = el('button.more', { id: 'traits-info', type: 'button', onclick: () =>
     dialog(el('h2', {}, t('advanced')), el('dl', {}, Object.values(t('traits')).map(([a, b]) => el('div', {}, el('dt', {}, a), el('dd', {}, b)))), close => el('button.btn.primary', { onclick: close }, t('close'))) }, t('traitsWhat'));
-  const list = el('.traits', { id: 'traits', hidden: !advanced }, rows, about);
+  const list = el('.traits', { id: 'traits', hidden: !advanced }, traits.map(r => r.row), about);
   const more = el('button.more', { id: 'advanced', type: 'button', ariaExpanded: String(advanced), onclick: () => {
     advanced = !advanced;
     list.hidden = !advanced;
     more.ariaExpanded = String(advanced);
   } }, t('advanced'), icon(DOWN));
   more.setAttribute('aria-controls', 'traits');
-  return el('.botbox' + (custom ? '.custom' : ''), {},
-    el('.level', {}, el('div', {}, el('label', { htmlFor: 'level' }, t(custom ? 'customLevel' : 'botLevel')), more),
-      el('span.track', {}, range, el('span.notches', { ariaHidden: 'true' }, [1, 2, 3, 4, 5].map(n => el('span', {}, String(n)))))), list);
+  const box = el('.botbox', {}, el('.slide', {}, el('.slidename', {}, master.label, more, master.value), master.input,
+    el('.notches', { ariaHidden: 'true' }, [1, 2, 3, 4, 5].map(() => el('i')))), list);
+  box.refresh = () => {
+    const custom = !levelOf(state.traits);
+    master.set(state.level, custom ? t('custom') : state.level + ' / 5');
+    master.input.classList.toggle('custom', custom);
+    for (const { x, s } of traits) s.set(state.traits[x.id], traitValue(x, state.traits[x.id]));
+  };
+  box.refresh();
+  return tuning.box = box;
 }
 
 function lobby() {
+  tuning.box = null;
+  tuning.drawn = besidesBot(state);
   const host = state.you === state.host, online = state.players.filter(p => p.online).length;
   const act = (path, label, onclick) => el('button.act', { type: 'button', title: label, ariaLabel: label, onclick }, icon(path));
   const rows = state.players.map((p, i) => el('li' + (p.online ? '' : '.gone'), {}, face(p.id), el('span.who.w' + i, {}, p.name), mark(i),
@@ -780,8 +835,9 @@ function result(T, animated) {
 }
 
 function render() {
-  if (state.game) drawTable();
-  else lobby();
+  if (state.game) return drawTable();
+  tuning.redraw = tuning.held && !!tuning.box?.isConnected; // not under a slider that is being moved
+  if (!tuning.redraw) lobby();
 }
 
 // Reloading mid-game drops you straight back into your seat.

@@ -5,7 +5,7 @@
   color-scheme: dark;
   --bg: #36393f; --surface: #2f3136; --raise: #40444b; --ink: #f0f1f2; --muted: #b9bbbe; --line: #4f545c;
   --solid: #e3e5e8; --on-solid: #202225; --error: #ff9a8c;
-  --pick: #fbc02d; --on-pick: #202225; --turn: #c950e8; --focus: #8ea1ff;
+  --pick: #fbc02d; --on-pick: #202225; --turn: #c950e8; --focus: #8ea1ff; --accent: var(--focus);
   --x: #5cc0f5; --o: #ff9a6b;
   --ease: cubic-bezier(.3, .7, .2, 1);
   font-family: "Red Hat Display", system-ui, sans-serif;
@@ -89,20 +89,25 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .addbot { display: flex; align-items: center; gap: 6px; margin-left: auto; min-height: 36px; padding: 0 12px; border-radius: 8px; font-weight: 700; color: var(--ink); background: var(--surface); }
 .addbot:hover { background: var(--raise); }
 .addbot svg { width: 19px; height: 19px; }
-.botbox { padding: 3px 14px; border-radius: 10px; background: var(--surface); }
-.level { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 0 16px; }
-.level label { display: block; line-height: 1.3; white-space: nowrap; }
-.track { display: grid; }
-.botbox input { width: 100%; height: 26px; margin: 0; accent-color: var(--focus); cursor: pointer; }
-.custom .track { opacity: .55; }
-.more { display: flex; align-items: center; gap: 4px; min-height: 28px; font-size: .875rem; font-weight: 700; color: var(--muted); }
+.botbox { padding: 4px 14px 7px; border-radius: 10px; background: var(--surface); }
+/* The same slider as in Trip-O. --at is the handle's place from 0 to 1. */
+.slidename { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .9375rem; font-weight: 600; }
+.slidename output { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slide input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 24px; margin: 0; background: none; border-radius: 6px; cursor: pointer; }
+.slide input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) calc(9px + var(--at) * (100% - 18px)), var(--line) 0); }
+.slide input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) calc(9px + var(--at) * (100% - 18px)), var(--line) 0); }
+.slide input::-webkit-slider-thumb { -webkit-appearance: none; margin-top: -6px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--solid); box-shadow: 0 1px 4px #0006; }
+.slide input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--solid); box-shadow: 0 1px 4px #0006; }
+.slide input:disabled { opacity: .6; cursor: default; }
+.slide input.custom { opacity: .5; }
+.notches { display: flex; justify-content: space-between; padding: 0 8px; margin-top: -4px; }
+.notches i { width: 2px; height: 6px; border-radius: 1px; background: var(--muted); }
+.more { display: flex; align-items: center; gap: 4px; min-height: 24px; font-size: .875rem; font-weight: 700; color: var(--muted); }
 .more:hover { color: var(--ink); }
 .more svg { width: 16px; height: 16px; transition: transform .2s; }
 .more[aria-expanded="true"] svg { transform: rotate(180deg); }
-.traits { display: grid; justify-items: start; padding: 4px 0; }
-.trait { width: 100%; display: grid; grid-template-columns: 104px minmax(0, 1fr) 62px; align-items: center; gap: 10px; min-height: 32px; font-size: .875rem; }
-.trait .value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.notches { display: flex; justify-content: space-between; padding: 0 4px; font-size: .8125rem; font-weight: 700; color: var(--muted); line-height: 1; }
+.traits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-top: 10px; }
+.traits .slidename { font-size: .875rem; }
 .crown { flex: none; color: var(--pick); }
 .crown svg { width: 18px; height: 18px; }
 .act { flex: none; width: 40px; height: 44px; margin-left: auto; display: grid; place-items: center; color: var(--muted); border-radius: 10px; }
