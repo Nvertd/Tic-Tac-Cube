@@ -17,6 +17,9 @@ export const cellOn = (n, axis, k, y, x) => (axis === 0 ? cellAt(n, k, y, x) : a
 const touch = matchMedia('(pointer: coarse)');
 // While separated, each direction can be seen from four sides: the turns, then the tilt.
 const OPEN_VIEW = [[[-30, 60, 150, -120], 28], [[-50, 50, 130, -130], 20], [[-40, 40, 140, -140], 20]];
+// Choosing a layer turns everything a little further, so that layer faces the viewer more:
+// horizontal layers tilt up, the others turn toward the viewer.
+const LEAN = 12;
 const START = { az: -30, el: 22 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -205,7 +208,11 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   // The one of the four sides closest to how the player left the free cube.
   function openView() {
     const [turns, el] = OPEN_VIEW[axis], off = az => Math.abs(((az - free.az) % 360 + 540) % 360 - 180);
-    return [turns.reduce((a, b) => (off(b) < off(a) ? b : a)), el];
+    const az = turns.reduce((a, b) => (off(b) < off(a) ? b : a));
+    if (mode !== 'pick') return [az, el];
+    if (axis === 0) return [az, el + LEAN];
+    const flat = Math.sign(az) * (axis === 1 ? (Math.abs(az) < 90 ? 0 : 180) : 90); // where the layers would face us fully
+    return [az + Math.sign(flat - az) * LEAN, el];
   }
   function goalFor() {
     const zero = { tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 };
@@ -314,6 +321,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     floor.grid.material.color.copy(ink.muted);
     floor.grid.material.opacity = .4 * solid;
     const L = lastCell === null || line ? null : spots[lastCell];
+    mat.glow.color.copy(ink.ink).lerp(ink.bg, L && L.at[axis] !== layer ? w.f * .55 : 0); // quieter on a grayed layer
     glows.forEach((g, who) => {
       g.visible = !!L && L.who === who && L.mark.visible;
       if (!g.visible) return;
