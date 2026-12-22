@@ -21,14 +21,15 @@ export class Room {
     this.first = data?.first ?? null; // who started the last game
     this.pick = data?.pick ?? null; // player id the host chose to go first, or null for random
     this.setup = data?.setup ?? { size: 4, gravity: true }; // chosen by the host in the room
+    this.level = data?.level ?? 3; // how strong a bot plays, 1 to 5
     this.debug = data?.debug ?? false;
     this.lines = data?.lines ?? [];
     this.began = data?.began ?? Date.now();
   }
 
   toJSON() {
-    const { players, owner, game, nextId, nextNo, first, pick, setup, debug, lines, began } = this;
-    return { players, owner, game, nextId, nextNo, first, pick, setup, debug, lines, began };
+    const { players, owner, game, nextId, nextNo, first, pick, setup, level, debug, lines, began } = this;
+    return { players, owner, game, nextId, nextNo, first, pick, setup, level, debug, lines, began };
   }
 
   // Debug mode only. Players appear as p1, p2... and never by name.
@@ -45,8 +46,9 @@ export class Room {
     if (!p) {
       if (msg.create ? this.players.length : !this.players.length) return msg.create ? 'taken' : 'missing';
       if (this.game) return 'playing';
-      if (this.players.length >= PLAYERS) { // whoever has been away longest makes room
-        const away = this.players.filter(x => !x.online).sort((a, b) => (a.leftAt ?? 0) - (b.leftAt ?? 0))[0];
+      if (this.players.length >= PLAYERS) {
+        // A bot gives up its seat; otherwise whoever has been away longest does.
+        const away = this.players.find(x => x.bot) ?? this.players.filter(x => !x.online).sort((a, b) => (a.leftAt ?? 0) - (b.leftAt ?? 0))[0];
         if (!away) return 'full';
         this.players = this.players.filter(x => x !== away);
         this.log(away.id + ' replaced');
@@ -83,7 +85,7 @@ export class Room {
 
   // The owner while they are here, otherwise whoever is.
   get host() {
-    return this.players.find(p => p.online && p.key === this.owner) ?? this.players.find(p => p.online);
+    return this.players.find(p => p.online && p.key === this.owner) ?? this.players.find(p => p.online && !p.bot);
   }
 
   // Nobody can move until both players are here.
@@ -92,9 +94,11 @@ export class Room {
   }
 
   message(key, msg) {
-    const p = this.players.find(x => x.key === key);
-    if (!p || !msg) return;
+    let p = this.players.find(x => x.key === key);
+    if (!p || !msg || p.bot) return;
     const isHost = p === this.host, g = this.game;
+    // Bots think in the host's browser, so the host sends their moves.
+    if (msg.bot && isHost && (msg.t === 'play' || msg.t === 'swap')) p = this.players.find(x => x.bot) ?? p;
     switch (msg.t) {
       case 'play':
         if (!g || this.paused || msg.no !== g.no || !play(g, p.id, msg.cell)) return;
@@ -103,7 +107,7 @@ export class Room {
       case 'swap':
         if (!g || this.paused || msg.no !== g.no || !swap(g, p.id)) return;
         this.log(p.id + ' takes over the first piece');
-        for (const x of this.players) if (x !== p) this.send(x.key, { t: 'notice', code: 'swap', name: p.name });
+        for (const x of this.players) if (x !== p && !x.bot) this.send(x.key, { t: 'notice', code: 'swap', name: p.name });
         break;
       case 'profile':
         this.setProfile(p, msg);
@@ -116,7 +120,7 @@ export class Room {
         const start = g ? 1 - ids.indexOf(this.first) : chosen >= 0 ? chosen : crypto.getRandomValues(new Uint8Array(1))[0] % PLAYERS;
         this.first = ids[start];
         this.game = newGame(ids, start, this.nextNo++, this.setup);
-        this.log(`game ${this.game.no}, size ${this.setup.size}, gravity ${this.setup.gravity ? 'on' : 'off'}, ${ids[start]} first`);
+        this.log(`game ${this.game.no}, size ${this.setup.size}, gravity ${this.setup.gravity ? 'on' : 'off'}, ${this.players.some(x => x.bot) ? `bot level ${this.level}, ` : ''}${ids[start]} first`);
         break;
       }
       case 'first':
@@ -127,11 +131,24 @@ export class Room {
         if (!isHost || g || !SIZES.includes(msg.size) || typeof msg.gravity !== 'boolean') return;
         this.setup = { size: msg.size, gravity: msg.gravity };
         break;
+      case 'addbot': {
+        if (!isHost || g || this.players.length >= PLAYERS) return;
+        const id = 'p' + this.nextId++;
+        const bot = { key: 'bot-' + crypto.randomUUID(), id, bot: true, online: true, avatar: '' };
+        do bot.name = randomName(); while (this.players.some(x => x.name === bot.name));
+        this.players.push(bot);
+        this.log(id + ' bot added');
+        break;
+      }
+      case 'level':
+        if (!isHost || g || !Number.isInteger(msg.level) || msg.level < 1 || msg.level > 5) return;
+        this.level = msg.level;
+        break;
       case 'lobby':
         if (!isHost || !g) return;
         this.game = null;
         this.log(p.id + ' back to room');
-        for (const x of this.players) if (x !== p && x.online) this.send(x.key, { t: 'notice', code: g.phase === 'over' ? 'back' : 'ended', name: p.name });
+        for (const x of this.players) if (x !== p && x.online && !x.bot) this.send(x.key, { t: 'notice', code: g.phase === 'over' ? 'back' : 'ended', name: p.name });
         break;
       case 'kick': {
         const who = this.players.find(x => x.id === msg.id);
@@ -156,15 +173,15 @@ export class Room {
 
   push() {
     this.save(this.toJSON());
-    const players = this.players.map(({ id, name, online }) => ({ id, name, online }));
-    for (const p of this.players) if (p.online) {
-      this.send(p.key, { t: 'state', you: p.id, host: this.host?.id, debug: this.debug, setup: this.setup, players, pick: this.players.some(x => x.id === this.pick) ? this.pick : null, game: this.game });
+    const players = this.players.map(({ id, name, online, bot }) => ({ id, name, online, bot }));
+    for (const p of this.players) if (p.online && !p.bot) {
+      this.send(p.key, { t: 'state', you: p.id, host: this.host?.id, debug: this.debug, setup: this.setup, level: this.level, players, pick: this.players.some(x => x.id === this.pick) ? this.pick : null, game: this.game });
     }
   }
 
   // Pictures are bulky, so they travel only when someone joins or changes one.
   sendAvatars() {
     const avatars = Object.fromEntries(this.players.map(p => [p.id, p.avatar]));
-    for (const p of this.players) if (p.online) this.send(p.key, { t: 'avatars', avatars });
+    for (const p of this.players) if (p.online && !p.bot) this.send(p.key, { t: 'avatars', avatars });
   }
 }

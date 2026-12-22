@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newGame, play, swap, canSwap, landing, linesOf, cellAt, spot, SIZES } from '../docs/game.js';
+import { think } from '../docs/bot.js';
 import { Room, cleanName } from '../docs/room.js';
 import { FIRST, SECOND, randomName } from '../docs/names.js';
 import { stamped } from '../stamp.js';
@@ -246,12 +247,55 @@ test('every random name fits the rules for names', () => {
   assert.ok(new Set(Array.from({ length: 50 }, randomName)).size > 30);
 });
 
+test('room: a bot takes the open seat, and gives it up to a person', () => {
+  const T = table(), { room } = T;
+  room.join(K(1), { create: true });
+  room.message(K(1), { t: 'addbot' });
+  room.message(K(1), { t: 'addbot' });
+  assert.equal(room.players.length, 2);
+  for (const level of [0, 6, 2.5, '3']) room.message(K(1), { t: 'level', level });
+  assert.equal(room.level, 3);
+  room.message(K(1), { t: 'level', level: 5 });
+  room.message(K(1), { t: 'first', id: 'p2' });
+  room.message(K(1), { t: 'start' });
+  assert.equal(room.game.turn, 1);
+  room.message(K(1), { t: 'play', no: 1, cell: 0 });
+  assert.equal(room.game.moves, 0, 'not the person\u2019s turn');
+  room.message(K(1), { t: 'play', no: 1, cell: 0, bot: true });
+  room.message(K(1), { t: 'play', no: 1, cell: 1, bot: true });
+  assert.equal(room.game.moves, 1, 'the bot plays only on its own turn');
+  assert.deepEqual([T.last(K(1)).level, T.last(K(1)).players[1].bot], [5, true]);
+  assert.ok(!JSON.stringify(T.got).includes('bot-'), 'its key stays private');
+  room.offline(K(1));
+  assert.equal(room.host, undefined, 'a bot never hosts');
+  room.join(K(1), {});
+  assert.equal(room.join(K(2), {}), 'playing');
+  room.message(K(1), { t: 'lobby' });
+  assert.equal(room.join(K(2), {}), null);
+  assert.deepEqual(room.players.map(p => !!p.bot), [false, false]);
+  room.message(K(2), { t: 'play', no: 1, cell: 5, bot: true });
+});
+
+test('bot: legal at every level, and the strong ones never miss a win or a block', () => {
+  for (const opt of OPTIONS) for (const level of [1, 2, 3, 4, 5]) {
+    const g = start(opt);
+    for (let k = 0; k < 14 && g.phase === 'play'; k++) {
+      const m = think({ game: g, lines: linesOf(g.size), level, seed: 9, ms: 25 }), wins = who => free(g).filter(i => { const to = landing(g, i); return linesOf(g.size).some(l => l.includes(to) && l.every(x => x === to || g.cells[x] === who)); }).map(i => landing(g, i));
+      if (level === 5 && !m.swap) {
+        if (wins(g.turn).length) assert.ok(wins(g.turn).includes(m.cell));
+        else if (wins(1 - g.turn).length) assert.ok(wins(1 - g.turn).includes(m.cell));
+      }
+      assert.ok(m.swap ? swap(g, g.seats[g.turn]) : play(g, g.seats[g.turn], m.cell));
+    }
+  }
+});
+
 test('odd messages do no harm', () => {
   const { room } = table();
   room.join(K(1), { create: true });
   room.join(K(2), {});
   room.message(K(1), { t: 'start' });
-  for (const m of [null, 5, {}, { t: 'x' }, { t: 'play' }, { t: 'play', no: 1, cell: {} }, { t: 'swap' }, { t: 'swap', no: 1 }, { t: 'setup' }, { t: '__proto__' }, { t: 'kick' }]) for (const k of [K(1), K(2), K(9)]) room.message(k, m);
+  for (const m of [null, 5, {}, { t: 'x' }, { t: 'play' }, { t: 'play', no: 1, cell: {} }, { t: 'swap' }, { t: 'level' }, { t: 'play', bot: true }, { t: 'swap', no: 1 }, { t: 'setup' }, { t: '__proto__' }, { t: 'kick' }]) for (const k of [K(1), K(2), K(9)]) room.message(k, m);
   assert.equal(room.game.last, null);
   assert.equal(cleanName({}), '');
 });

@@ -1,4 +1,4 @@
-import { PLAYERS, SIZES, canSwap, cellAt, landing, placeOf, spot } from './game.js';
+import { PLAYERS, SIZES, canSwap, cellAt, landing, linesOf, placeOf, spot } from './game.js';
 import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { t } from './strings.js';
@@ -60,6 +60,7 @@ const GEAR = '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="
 const STOP = '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx=".5"/>';
 const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', CROWN = '<path d="M4 18h16M4.5 14.5 3 6.5l5 3.5 4-6 4 6 5-3.5-1.5 8z"/>';
 const HOUSE = '<path d="M3.5 11.5 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/>';
+const ROBOT = '<rect x="4.500" y="8.500" width="15" height="11" rx="3"/><path d="M12 8.500V4.500M9.500 13v1.500M14.500 13v1.500M2 13v3M22 13v3"/>';
 const EXIT = '<path d="M14 4H6v16h8M11 12h10M17.5 8.5 21 12l-3.5 3.5"/>', BUG = '<path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3.5 13H8M16 13h4.5M4 19l4-2M20 19l-4-2"/>';
 // Words on wide screens, icons on phones.
 const tool = (path, label, onclick, cls = '') => el('button.link.tool' + cls, { onclick, title: label, ariaLabel: label }, icon(path), el('span.word', {}, label));
@@ -307,7 +308,7 @@ function onMessage(msg) {
 // The way back to a room lasts this long after leaving it.
 const BACK_MS = 10 * 60 * 1000;
 addEventListener('pagehide', () => { if (state) store.set('lastAt' + mySlot, Date.now()); });
-const alone = () => !state.players.some(p => p.online && p.id !== state.you);
+const alone = () => !state.players.some(p => p.online && !p.bot && p.id !== state.you);
 function quit(error) {
   if (state) {
     store.set('lastAt' + mySlot, Date.now());
@@ -457,7 +458,13 @@ function home(error) {
 // ---- Lobby -----------------------------------------------------------------
 const nameOf = id => state.players.find(p => p.id === id)?.name ?? '';
 const seedOf = id => Number(id.slice(1)) - 1;
-const face = id => paintAvatar(el('.avatar'), nameOf(id), avatars[id], seedOf(id));
+const isBot = id => !!state.players.find(p => p.id === id)?.bot;
+const paintFace = (node, id) => {
+  if (!isBot(id)) return paintAvatar(node, nameOf(id), avatars[id], seedOf(id));
+  if (node.sig !== 'bot') { node.sig = 'bot'; node.style.backgroundColor = HUES[seedOf(id) % HUES.length]; node.replaceChildren(icon(ROBOT)); }
+  return node;
+};
+const face = id => paintFace(el('.avatar'), id);
 
 // The host chooses who starts; the other player only sees the current choice.
 function firstPicker(host) {
@@ -483,6 +490,14 @@ function rulesPicker(host) {
     el('small.muted.about', {}, t('about', { goal: size, m: { 4: [4, 10], 5: [12, 26] }[size][+gravity] })));
 }
 
+// Five notches, 5 strongest.
+function levelPicker(host) {
+  const value = el('output', {}, String(state.level));
+  const range = el('input', { id: 'level', type: 'range', min: 1, max: 5, step: 1, value: state.level, disabled: !host,
+    oninput: () => { value.textContent = range.value; }, onchange: () => net.send({ t: 'level', level: Number(range.value) }) });
+  return el('label.level', {}, el('span.muted', {}, t('botLevel')), el('span.track', {}, range, el('span.notches', { ariaHidden: 'true' }, [1, 2, 3, 4, 5].map(n => el('span', {}, String(n))))), value);
+}
+
 function lobby() {
   const host = state.you === state.host, online = state.players.filter(p => p.online).length;
   const act = (path, label, onclick) => el('button.act', { type: 'button', title: label, ariaLabel: label, onclick }, icon(path));
@@ -491,7 +506,9 @@ function lobby() {
     !p.online && el('small.muted', {}, t('offline')),
     p.id === state.you ? act(PEN, t('editProfile'), editProfile)
       : host && act(CROSS, t('removePlayer', { name: p.name }), () => net.send({ t: 'kick', id: p.id }))));
-  while (rows.length < PLAYERS) rows.push(el('li.empty', {}, el('.avatar'), el('span.who', {}, t('openSeat'))));
+  while (rows.length < PLAYERS) rows.push(el('li.empty', {}, el('.avatar'), el('span.who', {}, t('openSeat')),
+    host && el('button.addbot', { type: 'button', onclick: () => net.send({ t: 'addbot' }) }, icon(ROBOT), t('addBot'))));
+  const bot = state.players.some(p => p.bot), sliding = document.activeElement?.id === 'level';
   const exit = el('button.link.iconbtn', { type: 'button', title: t('leave'), ariaLabel: t('leave'), onclick: leave }, icon(EXIT));
   screen(el('.home.lobby', {}, el('.corner.left', {}, exit), el('.corner', {}, debugTools(),
     el('button.btn.howto', { type: 'button', onclick: howTo }, t('howTo')),
@@ -500,10 +517,12 @@ function lobby() {
       el('button.qrbtn', { type: 'button', title: t('copyLink'), ariaLabel: t('copyLink'), onclick: copyLink }, qr(), el('small.muted', {}, t('clickCopy'))),
       el('.coderow', {}, el('h1', {}, code), el('button.iconbtn', { type: 'button', title: t('copyCode'), ariaLabel: t('copyCode'), onclick: copyCode }, icon(COPY)))),
     el('ul.roster', {}, rows),
+    bot && levelPicker(host),
     rulesPicker(host),
     online === PLAYERS && firstPicker(host),
     host && el('button.btn.primary', { disabled: online < PLAYERS, onclick: () => net.send({ t: 'start' }) }, t('start')),
-    online < PLAYERS ? el('p.muted', {}, t('needPlayers')) : !host && el('p.muted', {}, t('waitHost', { name: nameOf(state.host) })))));
+    online < PLAYERS ? el('p.muted', {}, t(host ? 'needPlayers' : 'needWait')) : !host && el('p.muted', {}, t('waitHost', { name: nameOf(state.host) })))));
+  if (sliding) document.getElementById('level')?.focus({ preventScroll: true });
 }
 
 // ---- Table: built once per game, then updated in place so marks can animate -
@@ -650,7 +669,7 @@ function drawTable() {
   T.canMove = !over && !T.missing && g.turn === me;
 
   T.people.forEach((P, i) => {
-    paintAvatar(P.avatar, nameOf(P.id), avatars[P.id], seedOf(P.id));
+    paintFace(P.avatar, P.id);
     P.name.textContent = nameOf(P.id);
     P.root.classList.toggle('turn', !over && g.turn === i);
     P.root.classList.toggle('away', !state.players.find(p => p.id === P.id)?.online);
@@ -677,6 +696,7 @@ function drawTable() {
     T.back = setTimeout(() => table === T && look('cube'), land + 250);
   } else if (news && over && T.view !== 'layer') { T.view = ''; look('cube'); }
   drawStatus();
+  askBot();
   askHost(T, T.missing && gone);
   const showing = !T.fresh;
   T.fresh = false;
@@ -686,6 +706,36 @@ function drawTable() {
   if (news) T.reveal = Date.now() + land + 350;
   const left = (T.reveal ?? 0) - Date.now();
   if (left > 0) { clearTimeout(T.timer); T.timer = setTimeout(reveal, left); } else reveal();
+}
+
+// ---- Bot -------------------------------------------------------------------
+// It thinks in a background worker in the host's browser, then takes a moment before
+// it moves: little for an obvious move, longer for a close call.
+const thinker = { worker: null, asked: '' };
+function askBot() {
+  const g = state.game, bot = state.players.find(p => p.bot);
+  if (!bot || state.you !== state.host || g.phase !== 'play' || g.seats[g.turn] !== bot.id) return;
+  const id = [code, g.no, g.moves, g.swapped].join('/');
+  if (thinker.asked === id) return;
+  thinker.asked = id;
+  const seed = [...bot.id + code].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const job = { id, game: g, lines: linesOf(g.size), level: state.level, seed, style: .8 + (seed % 100) / 200, ms: 1200 }, began = performance.now();
+  const send = move => { // paced like a person
+    const rest = (g.moves ? DROP_MS : 0) + 500 + move.hard * 1100 + Math.random() * 300 - (performance.now() - began);
+    setTimeout(() => {
+      if (thinker.asked !== id) return;
+      thinker.asked = ''; // asked again if the move was lost with the connection
+      const now = state?.game;
+      if (now && [code, now.no, now.moves, now.swapped].join('/') === id) net?.send(move.swap ? { t: 'swap', no: g.no, bot: true } : { t: 'play', no: g.no, cell: move.cell, bot: true });
+    }, Math.max(0, rest));
+  };
+  const here = () => import('./bot.js').then(m => send(m.think({ ...job, ms: 300 }))); // without a worker, think briefly on the page
+  try {
+    thinker.worker ??= new Worker(import.meta.resolve('./bot.js'), { type: 'module' });
+    thinker.worker.onmessage = ({ data }) => { if (data.id === id) send(data); };
+    thinker.worker.onerror = () => { thinker.worker = null; here(); };
+    thinker.worker.postMessage(job);
+  } catch { here(); }
 }
 
 function result(T, animated) {
