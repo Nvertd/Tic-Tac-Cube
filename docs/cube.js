@@ -54,7 +54,8 @@ function lineShape(points) {
   return g;
 }
 
-export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, still = false, fingers = () => touch.matches } = {}) {
+// turntable: only turns left and right, like the one on the home page.
+export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, turntable = false, fingers = () => touch.matches } = {}) {
   let renderer;
   try { renderer = new WebGLRenderer({ antialias: true, alpha: true }); } catch { return null; }
   const canvas = renderer.domElement;
@@ -258,7 +259,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     v.az = to.az + ((v.az - to.az + 540) % 360 + 360) % 360 - 180; // turn the short way round
     if (instant || calm.matches) { Object.assign(v, to); move = null; } else move = { from: { ...v }, to, at: performance.now() };
     trim();
-    canvas.style.cursor = m === 'cube' && onTap ? 'grab' : '';
+    canvas.style.cursor = m === 'cube' && (onTap || turntable) ? 'grab' : '';
     wake();
   }
 
@@ -398,7 +399,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       for (const k in move.to) v[k] = move.from[k] + (move.to[k] - move.from[k]) * y;
       if (x === 1) move = null; else dirty = true;
     } else if (mode === 'cube') {
-      if (spin) { v.az = free.az += spin * dt; dirty = true; }
+      if (spin && !grabs.size) { v.az = free.az += spin * dt; dirty = true; }
       if (!grabs.size && Math.hypot(...coast) > .004) {
         turn(coast[0] * dt, coast[1] * dt);
         coast = coast.map(c => c * .94 ** (dt / 16));
@@ -419,7 +420,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   let far = 0, pinch = 0, stamp = 0;
   function turn(az, el) {
     free.az += az;
-    free.el = clamp(free.el + el, -85, 85);
+    if (!turntable) free.el = clamp(free.el + el, -85, 85);
     if (!move) { v.az = free.az; v.el = free.el; }
   }
   // What is under the pointer: a cell of the chosen layer first, then any other layer.
@@ -444,59 +445,58 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     return { ...u, cell, inside: u.cell !== null };
   }
   function setZoom(z) {
+    if (turntable) return;
     zoom = clamp(z, .7, 1.8);
     if (!move) v.d = freeDistance();
     wake();
   }
   const spread = () => { const [a, b] = [...grabs.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-  if (!still) {
-    canvas.style.touchAction = 'none';
-    canvas.onpointerdown = e => {
-      canvas.setPointerCapture(e.pointerId);
-      grabs.set(e.pointerId, [e.clientX, e.clientY]);
-      if (grabs.size === 1) far = 0;
-      if (grabs.size === 2) { pinch = spread() / zoom; far = 99; }
-      coast = [0, 0];
-      if (mode === 'pick' && !move) point(e); // touch: shows the square until the finger lifts
-    };
-    canvas.onpointermove = e => {
-      const was = grabs.get(e.pointerId);
-      if (!was) {
-        if (mode !== 'cube' && e.pointerType !== 'touch' && !move) point(e);
-        return;
+  canvas.style.touchAction = turntable ? 'pan-y' : 'none'; // the home page can still scroll
+  canvas.onpointerdown = e => {
+    canvas.setPointerCapture(e.pointerId);
+    grabs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (grabs.size === 1) far = 0;
+    if (grabs.size === 2) { pinch = spread() / zoom; far = 99; }
+    coast = [0, 0];
+    if (mode === 'pick' && !move) point(e); // touch: shows the square until the finger lifts
+  };
+  canvas.onpointermove = e => {
+    const was = grabs.get(e.pointerId);
+    if (!was) {
+      if (mode !== 'cube' && e.pointerType !== 'touch' && !move) point(e);
+      return;
+    }
+    const dx = e.clientX - was[0], dy = e.clientY - was[1];
+    grabs.set(e.pointerId, [e.clientX, e.clientY]);
+    far += Math.hypot(dx, dy);
+    if (mode === 'pick' && !move) point(e);
+    if (mode !== 'cube') return;
+    if (grabs.size === 2) return setZoom(spread() / pinch);
+    if (far < 6) return;
+    const dt = Math.max(4, e.timeStamp - stamp);
+    stamp = e.timeStamp;
+    turn(-dx * .45, dy * .45);
+    coast = [-dx * .45 / dt, dy * .45 / dt];
+    canvas.style.cursor = 'grabbing';
+    wake();
+  };
+  canvas.onpointerup = canvas.onpointercancel = e => {
+    if (!grabs.delete(e.pointerId)) return;
+    if (e.timeStamp - stamp > 60) coast = [0, 0]; // held still before letting go
+    if (mode === 'cube') canvas.style.cursor = 'grab';
+    if (e.type === 'pointerup' && !move && !grabs.size) {
+      if (mode === 'cube') { if (far < 8) onTap?.(); } else {
+        const { cell, k, inside } = point(e);
+        if (cell !== null) onCell?.(cell);
+        else if (far < 8 && k >= 0) onLayer?.(k);
+        else if (far < 8 && !inside && mode === 'pick') onLayer?.(null); // beside the layers: show them all again
       }
-      const dx = e.clientX - was[0], dy = e.clientY - was[1];
-      grabs.set(e.pointerId, [e.clientX, e.clientY]);
-      far += Math.hypot(dx, dy);
-      if (mode === 'pick' && !move) point(e);
-      if (mode !== 'cube') return;
-      if (grabs.size === 2) return setZoom(spread() / pinch);
-      if (far < 6) return;
-      const dt = Math.max(4, e.timeStamp - stamp);
-      stamp = e.timeStamp;
-      turn(-dx * .45, dy * .45);
-      coast = [-dx * .45 / dt, dy * .45 / dt];
-      canvas.style.cursor = 'grabbing';
-      wake();
-    };
-    canvas.onpointerup = canvas.onpointercancel = e => {
-      if (!grabs.delete(e.pointerId)) return;
-      if (e.timeStamp - stamp > 60) coast = [0, 0]; // held still before letting go
-      if (mode === 'cube') canvas.style.cursor = 'grab';
-      if (e.type === 'pointerup' && !move && !grabs.size) {
-        if (mode === 'cube') { if (far < 8) onTap?.(); } else {
-          const { cell, k, inside } = point(e);
-          if (cell !== null) onCell?.(cell);
-          else if (far < 8 && k >= 0) onLayer?.(k);
-          else if (far < 8 && !inside && mode === 'pick') onLayer?.(null); // beside the layers: show them all again
-        }
-      }
-      if (e.pointerType !== 'mouse') { hover = -1; aim = null; }
-      wake();
-    };
-    canvas.onpointerleave = () => { hover = -1; aim = null; wake(); };
-    canvas.addEventListener('wheel', e => { if (mode !== 'cube') return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .001)); }, { passive: false });
-  }
+    }
+    if (e.pointerType !== 'mouse') { hover = -1; aim = null; }
+    wake();
+  };
+  canvas.onpointerleave = () => { hover = -1; aim = null; wake(); };
+  canvas.addEventListener('wheel', e => { if (mode !== 'cube' || turntable) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .001)); }, { passive: false });
   canvas.addEventListener('webglcontextrestored', wake);
 
   // The canvas reaches a little past its place on the page, so corners of a turning cube

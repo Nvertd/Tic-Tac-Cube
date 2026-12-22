@@ -82,12 +82,12 @@ function putCube(host, options) {
   cube?.destroy();
   return cube = createCube(host, options);
 }
-// The cube on the home page: a finished diagonal, turning slowly.
+// The cube on the home page: a finished diagonal, turning slowly. Dragging turns it by hand.
 function showpiece() {
   const box = el('.showpiece', { ariaHidden: 'true' }), n = 4, cells = Array(n ** 3).fill(null);
   for (let i = 0; i < n; i++) cells[cellAt(n, i, i, i)] = 0;
   for (const [l, r, c] of [[0, 0, 3], [0, 3, 1], [1, 3, 1], [0, 2, 2], [1, 0, 3], [2, 1, 0], [3, 3, 0]]) cells[cellAt(n, l, r, c)] = 1;
-  putCube(box, { still: true })?.update({ size: n, cells });
+  putCube(box, { turntable: true })?.update({ size: n, cells });
   cube?.spin(.012);
   return box;
 }
