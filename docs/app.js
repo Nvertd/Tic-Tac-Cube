@@ -5,6 +5,7 @@ import { t } from './strings.js';
 import { randomName } from './names.js';
 import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
 import { cleanName, NAME_MAX } from './room.js';
+import { levelOf, TRAITS } from './traits.js';
 import qrcode from './vendor/qrcode.js';
 
 const BUILD = document.querySelector('meta[name=build]')?.content || 'unknown'; // changes with every update
@@ -61,6 +62,7 @@ const STOP = '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height=
 const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', CROWN = '<path d="M4 18h16M4.5 14.5 3 6.5l5 3.5 4-6 4 6 5-3.5-1.5 8z"/>';
 const HOUSE = '<path d="M3.5 11.5 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/>';
 const ROBOT = '<rect x="4.500" y="8.500" width="15" height="11" rx="3"/><path d="M12 8.500V4.500M9.500 13v1.500M14.500 13v1.500M2 13v3M22 13v3"/>';
+const DOWN = '<path d="M6 9.500l6 6 6-6"/>';
 const EXIT = '<path d="M14 4H6v16h8M11 12h10M17.5 8.5 21 12l-3.5 3.5"/>', BUG = '<path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3.5 13H8M16 13h4.5M4 19l4-2M20 19l-4-2"/>';
 // Words on wide screens, icons on phones.
 const tool = (path, label, onclick, cls = '') => el('button.link.tool' + cls, { onclick, title: label, ariaLabel: label }, icon(path), el('span.word', {}, label));
@@ -490,12 +492,33 @@ function rulesPicker(host) {
     el('small.muted.about', {}, t('about', { goal: size, m: { 4: [4, 10], 5: [12, 26] }[size][+gravity] })));
 }
 
-// Five notches, 5 strongest.
+// Five notches, 5 strongest. Each is a preset of the traits under Advanced.
+let advanced = false; // whether the traits are showing
+const traitValue = ({ id, max }, v) => id === 'ahead' || id === 'attack' ? (v === max ? t('most') : v ? t('movesAhead')(v) : t('none')) : id === 'precise' ? String(v) : v + '%';
 function levelPicker(host) {
-  const value = el('output', {}, String(state.level));
-  const range = el('input', { id: 'level', type: 'range', min: 1, max: 5, step: 1, value: state.level, disabled: !host,
-    oninput: () => { value.textContent = range.value; }, onchange: () => net.send({ t: 'level', level: Number(range.value) }) });
-  return el('label.level', {}, el('span.muted', {}, t('botLevel')), el('span.track', {}, range, el('span.notches', { ariaHidden: 'true' }, [1, 2, 3, 4, 5].map(n => el('span', {}, String(n))))), value);
+  const custom = !levelOf(state.traits), pick = () => net.send({ t: 'level', level: Number(range.value) });
+  const range = el('input', { id: 'level', type: 'range', min: 1, max: 5, step: 1, value: state.level, disabled: !host, onchange: pick,
+    onclick: () => { if (custom && Number(range.value) === state.level) pick(); } }); // back to the same preset
+  if (custom) range.setAttribute('aria-valuetext', t('customLevel'));
+  const rows = TRAITS.map(x => {
+    const show = () => { value.textContent = traitValue(x, Number(input.value)); input.setAttribute('aria-valuetext', value.textContent); };
+    const value = el('span.value', {}), input = el('input', { id: 'trait-' + x.id, type: 'range', min: x.min, max: x.max, step: x.step, value: state.traits[x.id], disabled: !host,
+      oninput: show, onchange: () => net.send({ t: 'trait', id: x.id, value: Number(input.value) }) });
+    show();
+    return el('label.trait', { title: t('traits')[x.id][1] }, el('span', {}, t('traits')[x.id][0]), input, value);
+  });
+  const about = el('button.more', { id: 'traits-info', type: 'button', onclick: () =>
+    dialog(el('h2', {}, t('advanced')), el('dl', {}, Object.values(t('traits')).map(([a, b]) => el('div', {}, el('dt', {}, a), el('dd', {}, b)))), close => el('button.btn.primary', { onclick: close }, t('close'))) }, t('traitsWhat'));
+  const list = el('.traits', { id: 'traits', hidden: !advanced }, rows, about);
+  const more = el('button.more', { id: 'advanced', type: 'button', ariaExpanded: String(advanced), onclick: () => {
+    advanced = !advanced;
+    list.hidden = !advanced;
+    more.ariaExpanded = String(advanced);
+  } }, t('advanced'), icon(DOWN));
+  more.setAttribute('aria-controls', 'traits');
+  return el('.botbox' + (custom ? '.custom' : ''), {},
+    el('.level', {}, el('div', {}, el('label', { htmlFor: 'level' }, t(custom ? 'customLevel' : 'botLevel')), more),
+      el('span.track', {}, range, el('span.notches', { ariaHidden: 'true' }, [1, 2, 3, 4, 5].map(n => el('span', {}, String(n)))))), list);
 }
 
 function lobby() {
@@ -508,7 +531,7 @@ function lobby() {
       : host && act(CROSS, t('removePlayer', { name: p.name }), () => net.send({ t: 'kick', id: p.id }))));
   while (rows.length < PLAYERS) rows.push(el('li.empty', {}, el('.avatar'), el('span.who', {}, t('openSeat')),
     host && el('button.addbot', { type: 'button', onclick: () => net.send({ t: 'addbot' }) }, icon(ROBOT), t('addBot'))));
-  const bot = state.players.some(p => p.bot), sliding = document.activeElement?.id === 'level';
+  const bot = state.players.some(p => p.bot), focused = document.activeElement?.closest('.botbox') && document.activeElement.id;
   const exit = el('button.link.iconbtn', { type: 'button', title: t('leave'), ariaLabel: t('leave'), onclick: leave }, icon(EXIT));
   screen(el('.home.lobby', {}, el('.corner.left', {}, exit), el('.corner', {}, debugTools(),
     el('button.btn.howto', { type: 'button', onclick: howTo }, t('howTo')),
@@ -522,7 +545,7 @@ function lobby() {
     online === PLAYERS && firstPicker(host),
     host && el('button.btn.primary', { disabled: online < PLAYERS, onclick: () => net.send({ t: 'start' }) }, t('start')),
     online < PLAYERS ? el('p.muted', {}, t(host ? 'needPlayers' : 'needWait')) : !host && el('p.muted', {}, t('waitHost', { name: nameOf(state.host) })))));
-  if (sliding) document.getElementById('level')?.focus({ preventScroll: true });
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
 }
 
 // ---- Table: built once per game, then updated in place so marks can animate -
@@ -719,7 +742,7 @@ function askBot() {
   if (thinker.asked === id) return;
   thinker.asked = id;
   const seed = [...bot.id + code].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
-  const job = { id, game: g, lines: linesOf(g.size), level: state.level, seed, style: .8 + (seed % 100) / 200, ms: 1200 }, began = performance.now();
+  const job = { id, game: g, lines: linesOf(g.size), traits: state.traits, seed, ms: 1200 }, began = performance.now();
   const send = move => { // paced like a person
     const rest = (g.moves ? DROP_MS : 0) + 500 + move.hard * 1100 + Math.random() * 300 - (performance.now() - began);
     setTimeout(() => {

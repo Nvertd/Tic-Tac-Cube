@@ -89,10 +89,19 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .addbot { display: flex; align-items: center; gap: 6px; margin-left: auto; min-height: 36px; padding: 0 12px; border-radius: 8px; font-weight: 700; color: var(--ink); background: var(--surface); }
 .addbot:hover { background: var(--raise); }
 .addbot svg { width: 19px; height: 19px; }
-.level { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 16px; padding: 6px 14px 8px; border-radius: 10px; background: var(--surface); }
-.level output { display: none; }
+.botbox { padding: 3px 14px; border-radius: 10px; background: var(--surface); }
+.level { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 0 16px; }
+.level label { display: block; line-height: 1.3; white-space: nowrap; }
 .track { display: grid; }
-.level input { width: 100%; height: 26px; margin: 0; accent-color: var(--solid); cursor: pointer; }
+.botbox input { width: 100%; height: 26px; margin: 0; accent-color: var(--solid); cursor: pointer; }
+.custom .track { opacity: .55; }
+.more { display: flex; align-items: center; gap: 4px; min-height: 28px; font-size: .875rem; font-weight: 700; color: var(--muted); }
+.more:hover { color: var(--ink); }
+.more svg { width: 16px; height: 16px; transition: transform .2s; }
+.more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.traits { display: grid; justify-items: start; padding: 4px 0; }
+.trait { width: 100%; display: grid; grid-template-columns: 104px minmax(0, 1fr) 62px; align-items: center; gap: 10px; min-height: 32px; font-size: .875rem; }
+.trait .value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .notches { display: flex; justify-content: space-between; padding: 0 4px; font-size: .8125rem; font-weight: 700; color: var(--muted); line-height: 1; }
 .crown { flex: none; color: var(--pick); }
 .crown svg { width: 18px; height: 18px; }
@@ -286,6 +295,7 @@ dialog dt { font-weight: 800; }
 }
 
 /* ---- Phones and narrow windows: opponent above the board, you below ---- */
+@media (max-height: 780px) { .home.lobby { padding-bottom: 14px; } .lobby .homebox { gap: 12px; } }
 @media (max-width: 860px) and (max-aspect-ratio: 1/1) {
   .top { padding: 4px 8px; gap: 0; }
   .showpiece { height: 136px; width: 170px; margin: -14px 0 10px; justify-self: center; } /* clear of the house icon */

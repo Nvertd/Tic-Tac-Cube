@@ -1,21 +1,9 @@
 // The bot. It runs in a background worker in the host's browser, and as a plain
 // function in the tests. It has no imports, so the worker needs only this file.
 //
-// It plays one strong way at every level. Lower levels do not make random moves:
-// they see less. Lines through several layers are easy to overlook, they look fewer
-// moves ahead, and they settle for a move that is nearly as good.
-export const LEVELS = [
-  // see: the chance to notice a line, by how many directions it runs in (straight,
-  //   diagonal, corner to corner), with flat: the bonus for staying inside one layer
-  // urgent: how much of the rest is noticed once a line is one piece from done
-  // depth: moves looked ahead; force: length of forced attacks it can plan
-  // loose: how much worse a move may be and still be chosen
-  { see: [.9, .45, .25], flat: .15, urgent: .35, depth: 1, force: 0, loose: 9 },
-  { see: [.97, .68, .45], flat: .12, urgent: .55, depth: 2, force: 0, loose: 6 },
-  { see: [1, .85, .7], flat: .08, urgent: .7, depth: 3, force: 2, loose: 3 },
-  { see: [1, .97, .92], flat: .03, urgent: .85, depth: 4, force: 5, loose: 1 },
-  { see: [1, 1, 1], flat: 0, urgent: 1, depth: 30, force: 14, loose: 0 },
-];
+// It plays one strong way, held back by its traits (see traits.js). A weak bot does not
+// make random moves: it sees less. Lines through several layers are easy to overlook, it looks fewer
+// moves ahead, and it settles for a move that is nearly as good.
 const WIN = 1e6;
 const WORTH = { 4: [0, 1, 5, 24, 0], 5: [0, 1, 4, 14, 50, 0] };
 
@@ -29,30 +17,35 @@ function chance(...parts) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-// style: above 1 prefers its own lines, below 1 prefers blocking.
 // Returns { cell } or { swap: true }, with hard: from 0 (obvious) to 1 (a close call).
-export function think({ game, lines, level, seed = 1, style = 1, ms = 1200 }) {
-  const { size: n, gravity, cells, moves, last, swapped } = game, skill = LEVELS[level - 1], best = level === LEVELS.length;
-  const me = game.turn, up = n * n, luck = (...x) => chance(seed, game.no, ...x), lean = best ? 1 : style;
+export function think({ game, lines, traits, seed = 1, ms = 1200 }) {
+  const { size: n, gravity, cells, moves, last, swapped } = game;
+  const me = game.turn, up = n * n, luck = (...x) => chance(seed, game.no, ...x);
+  const flat = traits.straight / 100, far = traits.diagonal / 100, urgent = traits.alert / 100;
+  const see = [flat, flat * .4 + far * .6, far]; // by how many directions a line runs in
+  const depth = traits.ahead < 8 ? traits.ahead : 30, plan = traits.attack < 8 ? traits.attack : 14;
+  const loose = 10 - traits.precise; // how much worse a move may be and still be chosen
+  const lean = 2 ** ((chance(seed, 99) * 2 - 1) * .7 * traits.style / 100); // above 1 prefers its own lines, below 1 prefers blocking
   const reach = Array(n ** 3).fill(0); // how many lines run through each cell
   for (const l of lines) for (const i of l) reach[i]++;
   const start = cells.flatMap((x, i) => (x === null && (!gravity || i < up || cells[i - up] !== null) ? [i] : []));
 
   // ---- The first two turns, where the swap rule matters ----
   const top = Math.max(...start.map(i => reach[i]), last === null ? 0 : reach[last]);
-  if (!moves && level >= 4) { // a strong first piece would only be taken over
+  if (!moves && traits.swap === 100) { // a strong first piece would only be taken over
     const low = Math.min(...start.map(i => reach[i])), mild = start.filter(i => reach[i] === low);
     return { cell: mild[Math.floor(luck(1) * mild.length)], hard: .4 };
   }
-  if (moves === 1 && !swapped && luck(2) < [.2, .4, .75, 1, 1][level - 1] && reach[last] > top * .6) return { swap: true, hard: .7 };
+  if (moves === 1 && !swapped && luck(2) < traits.swap / 100 && reach[last] > top * .6) return { swap: true, hard: .7 };
 
   // ---- What the bot notices ----
-  const seen = best ? lines : lines.filter((l, k) => {
+  const seen = lines.filter((l, k) => {
     const step = [Math.floor(l[1] / up) - Math.floor(l[0] / up), Math.floor(l[1] / n) % n - Math.floor(l[0] / n) % n, l[1] % n - l[0] % n];
     const mine = l.filter(i => cells[i] === me).length, theirs = l.filter(i => cells[i] === 1 - me).length, most = Math.max(mine, theirs);
-    let p = skill.see[step.filter(Boolean).length - 1] + (step[0] ? 0 : skill.flat);
+    let p = see[step.filter(Boolean).length - 1];
+    if (!step[0]) p += (1 - p) * .2; // staying inside one layer helps
     p -= (1 - p) * .5 * moves / cells.length; // a crowded cube is harder to read
-    if (most === n - 1) p += (1 - p) * (mine ? Math.sqrt(skill.urgent) : skill.urgent); // its own chances are easier to spot
+    if (most === n - 1) p += (1 - p) * (mine ? Math.sqrt(urgent) : urgent); // its own chances are easier to spot
     if (l.includes(last)) p += (1 - p) * .3; // so is whatever just changed
     return luck(3, k, mine, theirs, Math.floor(moves / 6)) < p;
   });
@@ -166,19 +159,19 @@ export function think({ game, lines, level, seed = 1, style = 1, ms = 1200 }) {
   // ---- Choosing ----
   if (wins(0)) return { cell: winA, hard: 0 };
   if (wins(1)) return { cell: winA, hard: 0 };
-  if (skill.force) {
-    const i = within(.3, () => { for (let d = 1; d <= skill.force; d++) { const m = force(0, d); if (m >= 0) return m; } return -1; }, -1);
+  if (plan) {
+    const i = within(.3, () => { for (let d = 1; d <= plan; d++) { const m = force(0, d); if (m >= 0) return m; } return -1; }, -1);
     if (i >= 0) return { cell: i, hard: .5 };
   }
   // Every option gets a score, and each round looks one move further.
-  let ranked = options(0, gravity ? up : best ? 24 : 40).map(cell => ({ cell, x: 0 }));
-  for (let d = 1; d <= skill.depth; d++) {
+  let ranked = options(0, gravity ? up : depth > 4 ? 24 : 40).map(cell => ({ cell, x: 0 }));
+  for (let d = 1; d <= depth; d++) {
     const round = within(.8, () => {
       let top = -Infinity;
       const out = ranked.map(({ cell }) => {
         put(cell, 0);
         let x;
-        try { x = -search(1, d - 1, -Infinity, -(top - skill.loose - .01), 1); } finally { undo(cell); }
+        try { x = -search(1, d - 1, -Infinity, -(top - loose - .01), 1); } finally { undo(cell); }
         top = Math.max(top, x);
         return { cell, x };
       });
@@ -189,21 +182,21 @@ export function think({ game, lines, level, seed = 1, style = 1, ms = 1200 }) {
     if (Math.abs(ranked[0].x) > WIN / 2) break;
   }
   // Leave out moves that allow a forced win, as long as one is left.
-  if (skill.force) {
+  if (plan) {
     const safe = within(1, () => {
       for (const r of ranked.slice(0, 12)) {
         put(r.cell, 0);
         let m = -1;
-        try { for (let d = 1; d <= skill.force && m < 0; d++) m = force(1, d); } finally { undo(r.cell); }
+        try { for (let d = 1; d <= plan && m < 0; d++) m = force(1, d); } finally { undo(r.cell); }
         if (m < 0) return r;
       }
       return null;
     }, null);
     if (safe && safe !== ranked[0]) return { cell: safe.cell, hard: 1 };
   }
-  const near = ranked.filter(r => r.x >= ranked[0].x - skill.loose && (r.x > -WIN / 2 || ranked[0].x < -WIN / 2));
+  const near = ranked.filter(r => r.x >= ranked[0].x - loose && (r.x > -WIN / 2 || ranked[0].x < -WIN / 2));
   // The closer to the best, the likelier.
-  const odds = near.map(r => 1.05 - (ranked[0].x - r.x) / (skill.loose || 1));
+  const odds = near.map(r => 1.05 - (ranked[0].x - r.x) / (loose || 1));
   let spin = luck(4, moves) * odds.reduce((a, b) => a + b, 0), at = 0;
   while (at < near.length - 1 && (spin -= odds[at]) > 0) at++;
   return { cell: near[at].cell, hard: Math.min(1, near.length / 6) };

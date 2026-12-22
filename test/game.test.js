@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newGame, play, swap, canSwap, landing, linesOf, cellAt, spot, SIZES } from '../docs/game.js';
 import { think } from '../docs/bot.js';
+import { levelOf, preset, TRAITS } from '../docs/traits.js';
 import { Room, cleanName } from '../docs/room.js';
 import { FIRST, SECOND, randomName } from '../docs/names.js';
 import { stamped } from '../stamp.js';
@@ -276,11 +277,41 @@ test('room: a bot takes the open seat, and gives it up to a person', () => {
   room.message(K(2), { t: 'play', no: 1, cell: 5, bot: true });
 });
 
+test('room: the host can set each bot trait, and levels are presets', () => {
+  const { room } = table();
+  room.join(K(1), { create: true });
+  room.message(K(1), { t: 'addbot' });
+  const set = (id, value) => room.message(K(1), { t: 'trait', id, value });
+  assert.equal(levelOf(room.traits), 3);
+  for (const [id, v] of [['ahead', 0], ['ahead', 9], ['ahead', '2'], ['swap', 33], ['nope', 5]]) set(id, v);
+  assert.deepEqual(room.traits, preset(3));
+  set('diagonal', 10);
+  assert.deepEqual([levelOf(room.traits), room.level, room.traits.diagonal], [0, 3, 10]);
+  for (const x of TRAITS) set(x.id, preset(5)[x.id]);
+  assert.deepEqual([levelOf(room.traits), room.level], [5, 5]);
+  room.message(K(1), { t: 'level', level: 2 });
+  assert.deepEqual(room.traits, preset(2));
+  const { traits, ...old } = JSON.parse(JSON.stringify(room));
+  assert.deepEqual(new Room({ send() {}, save() {} }, old).traits, preset(2), 'rooms from before traits');
+});
+
+test('bot: legal with every trait at either end', () => {
+  const ends = [Object.fromEntries(TRAITS.map(x => [x.id, x.min])), Object.fromEntries(TRAITS.map(x => [x.id, x.max]))];
+  for (const x of TRAITS) ends.push({ ...preset(3), [x.id]: x.min }, { ...preset(3), [x.id]: x.max });
+  for (const opt of OPTIONS) for (const traits of ends) {
+    const g = start(opt);
+    for (let k = 0; k < 10 && g.phase === 'play'; k++) {
+      const m = think({ game: g, lines: linesOf(g.size), traits, seed: k, ms: 8 });
+      assert.ok(m.swap ? swap(g, g.seats[g.turn]) : play(g, g.seats[g.turn], m.cell));
+    }
+  }
+});
+
 test('bot: legal at every level, and the strong ones never miss a win or a block', () => {
   for (const opt of OPTIONS) for (const level of [1, 2, 3, 4, 5]) {
     const g = start(opt);
     for (let k = 0; k < 14 && g.phase === 'play'; k++) {
-      const m = think({ game: g, lines: linesOf(g.size), level, seed: 9, ms: 25 }), wins = who => free(g).filter(i => { const to = landing(g, i); return linesOf(g.size).some(l => l.includes(to) && l.every(x => x === to || g.cells[x] === who)); }).map(i => landing(g, i));
+      const m = think({ game: g, lines: linesOf(g.size), traits: preset(level), seed: 9, ms: 25 }), wins = who => free(g).filter(i => { const to = landing(g, i); return linesOf(g.size).some(l => l.includes(to) && l.every(x => x === to || g.cells[x] === who)); }).map(i => landing(g, i));
       if (level === 5 && !m.swap) {
         if (wins(g.turn).length) assert.ok(wins(g.turn).includes(m.cell));
         else if (wins(1 - g.turn).length) assert.ok(wins(1 - g.turn).includes(m.cell));
@@ -295,7 +326,7 @@ test('odd messages do no harm', () => {
   room.join(K(1), { create: true });
   room.join(K(2), {});
   room.message(K(1), { t: 'start' });
-  for (const m of [null, 5, {}, { t: 'x' }, { t: 'play' }, { t: 'play', no: 1, cell: {} }, { t: 'swap' }, { t: 'level' }, { t: 'play', bot: true }, { t: 'swap', no: 1 }, { t: 'setup' }, { t: '__proto__' }, { t: 'kick' }]) for (const k of [K(1), K(2), K(9)]) room.message(k, m);
+  for (const m of [null, 5, {}, { t: 'x' }, { t: 'play' }, { t: 'play', no: 1, cell: {} }, { t: 'swap' }, { t: 'level' }, { t: 'trait' }, { t: 'trait', id: '__proto__', value: 1 }, { t: 'play', bot: true }, { t: 'swap', no: 1 }, { t: 'setup' }, { t: '__proto__' }, { t: 'kick' }]) for (const k of [K(1), K(2), K(9)]) room.message(k, m);
   assert.equal(room.game.last, null);
   assert.equal(cleanName({}), '');
 });

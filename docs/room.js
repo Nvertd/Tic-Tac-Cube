@@ -1,6 +1,7 @@
 // The referee: one Room per game code, run by the Cloudflare Durable Object.
 import { newGame, play, swap, spot, PLAYERS, SIZES } from './game.js';
 import { randomName } from './names.js';
+import { levelOf, preset, validTrait } from './traits.js';
 
 export const NAME_MAX = 12;
 // English letters and digits only.
@@ -21,15 +22,16 @@ export class Room {
     this.first = data?.first ?? null; // who started the last game
     this.pick = data?.pick ?? null; // player id the host chose to go first, or null for random
     this.setup = data?.setup ?? { size: 4, gravity: true }; // chosen by the host in the room
-    this.level = data?.level ?? 3; // how strong a bot plays, 1 to 5
+    this.level = data?.level ?? 3; // the last level chosen for a bot, 1 to 5
+    this.traits = data?.traits ?? preset(this.level); // what the bot plays by
     this.debug = data?.debug ?? false;
     this.lines = data?.lines ?? [];
     this.began = data?.began ?? Date.now();
   }
 
   toJSON() {
-    const { players, owner, game, nextId, nextNo, first, pick, setup, level, debug, lines, began } = this;
-    return { players, owner, game, nextId, nextNo, first, pick, setup, level, debug, lines, began };
+    const { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug, lines, began } = this;
+    return { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug, lines, began };
   }
 
   // Debug mode only. Players appear as p1, p2... and never by name.
@@ -120,7 +122,7 @@ export class Room {
         const start = g ? 1 - ids.indexOf(this.first) : chosen >= 0 ? chosen : crypto.getRandomValues(new Uint8Array(1))[0] % PLAYERS;
         this.first = ids[start];
         this.game = newGame(ids, start, this.nextNo++, this.setup);
-        this.log(`game ${this.game.no}, size ${this.setup.size}, gravity ${this.setup.gravity ? 'on' : 'off'}, ${this.players.some(x => x.bot) ? `bot level ${this.level}, ` : ''}${ids[start]} first`);
+        this.log(`game ${this.game.no}, size ${this.setup.size}, gravity ${this.setup.gravity ? 'on' : 'off'}, ${this.players.some(x => x.bot) ? `bot ${levelOf(this.traits) ? 'level ' + this.level : JSON.stringify(this.traits)}, ` : ''}${ids[start]} first`);
         break;
       }
       case 'first':
@@ -143,6 +145,12 @@ export class Room {
       case 'level':
         if (!isHost || g || !Number.isInteger(msg.level) || msg.level < 1 || msg.level > 5) return;
         this.level = msg.level;
+        this.traits = preset(msg.level);
+        break;
+      case 'trait':
+        if (!isHost || g || !validTrait(msg.id, msg.value)) return;
+        this.traits = { ...this.traits, [msg.id]: msg.value };
+        this.level = levelOf(this.traits) || this.level;
         break;
       case 'lobby':
         if (!isHost || !g) return;
@@ -175,7 +183,7 @@ export class Room {
     this.save(this.toJSON());
     const players = this.players.map(({ id, name, online, bot }) => ({ id, name, online, bot }));
     for (const p of this.players) if (p.online && !p.bot) {
-      this.send(p.key, { t: 'state', you: p.id, host: this.host?.id, debug: this.debug, setup: this.setup, level: this.level, players, pick: this.players.some(x => x.id === this.pick) ? this.pick : null, game: this.game });
+      this.send(p.key, { t: 'state', you: p.id, host: this.host?.id, debug: this.debug, setup: this.setup, level: this.level, traits: this.traits, players, pick: this.players.some(x => x.id === this.pick) ? this.pick : null, game: this.game });
     }
   }
 

@@ -9,7 +9,7 @@ Play at https://nvertd.github.io/Tic-Tac-Cube/
 - Fill a straight line across the whole cube to win. Any direction counts.
 - With gravity, a piece drops to the lowest empty cell of its column.
 - After the first piece, the second player can take it over instead of playing.
-- Add a bot if you are on your own. It has 5 levels.
+- Add a bot if you are on your own. It has 5 levels, and **Advanced** sets each of its traits.
 - When every line holds pieces of both players, the game is a draw.
 
 ## Hosting
@@ -31,6 +31,7 @@ Open the address it prints in two tabs. Each tab is a separate player.
 | `docs/game.js` | Rules only |
 | `docs/cube.js` | The 3D view |
 | `docs/bot.js` | The bot; it thinks in the host's browser |
+| `docs/traits.js` | The bot's traits and the presets for levels 1 to 5 |
 | `docs/room.js` | The referee: players, settings and turns |
 | `docs/net.js` | Connection to the game server |
 | `docs/app.js`, `docs/style.css` | Interface |
