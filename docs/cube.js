@@ -1,19 +1,21 @@
-// The 3D view. It draws whatever it is told and reports which layer was tapped;
+// The 3D view. It draws whatever it is told and reports which layer or cell was tapped;
 // it knows nothing about turns or players. createCube returns null without WebGL.
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, LineSegments, BufferGeometry, Float32BufferAttribute,
   SphereGeometry, TorusGeometry, CapsuleGeometry, PlaneGeometry, MeshStandardMaterial, MeshBasicMaterial, LineBasicMaterial,
-  HemisphereLight, DirectionalLight, Color, Vector2, Vector3, Quaternion, Euler, Raycaster, DoubleSide,
+  HemisphereLight, DirectionalLight, Color, Vector2, Vector3, Quaternion, Euler, Raycaster, BackSide, DoubleSide,
 } from './vendor/three.js';
-import { placeOf } from './game.js';
+import { cellAt, placeOf } from './game.js';
 
 const FOV = 28, TAN = Math.tan(FOV * Math.PI / 360);
-export const MOVE_MS = 450; // the camera's trip between views
+const MOVE_MS = 450; // the camera's trip between views
 export const DROP_MS = 520; // a piece falling into place
 // Axis 0 stacks horizontal layers, 1 runs front to back (rows), 2 left to right (columns).
 const DIR = ['y', 'z', 'x'];
+// The cell at a place on a layer, counted from its top left, seen from above, the front or the left.
+export const cellOn = (n, axis, k, y, x) => (axis === 0 ? cellAt(n, k, y, x) : axis === 1 ? cellAt(n, n - 1 - y, k, x) : cellAt(n, n - 1 - y, x, k));
+const touch = matchMedia('(pointer: coarse)');
 const OPEN_VIEW = [[-30, 28], [-50, 20], [-40, 20]]; // turn and tilt while separated
-const FACE_VIEW = [[0, 90], [0, 0], [-90, 0]]; // straight onto a layer: from above, the front, the left
 const START = { az: -30, el: 22 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,7 +42,7 @@ function lineShape(points) {
   return g;
 }
 
-export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String, still = false } = {}) {
+export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, still = false } = {}) {
   let renderer;
   try { renderer = new WebGLRenderer({ antialias: true, alpha: true }); } catch { return null; }
   const canvas = renderer.domElement;
@@ -54,29 +56,37 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
 
   const shapes = {
     dot: new SphereGeometry(.045, 10, 8), bar: new CapsuleGeometry(.075, .58, 5, 12), ring: new TorusGeometry(.255, .075, 12, 32),
-    last: frameShape(.98, .05), beam: new CapsuleGeometry(.05, 1, 4, 10),
+    glowBar: new CapsuleGeometry(.118, .58, 5, 12), glowRing: new TorusGeometry(.255, .118, 12, 32), pad: new PlaneGeometry(.88, .88), beam: new CapsuleGeometry(.05, 1, 4, 10),
   };
   const mat = {
     dot: new MeshBasicMaterial(), marks: [new MeshStandardMaterial({ roughness: .5 }), new MeshStandardMaterial({ roughness: .5 })],
     dim: [new MeshBasicMaterial(), new MeshBasicMaterial()],
-    last: new MeshBasicMaterial({ side: DoubleSide }), beam: new MeshBasicMaterial(),
+    // The same pieces and dots on layers that are grayed out.
+    off: [new MeshStandardMaterial({ roughness: .5 }), new MeshStandardMaterial({ roughness: .5 })], dotOff: new MeshBasicMaterial(),
+    glow: new MeshBasicMaterial({ side: BackSide }), // drawn inside out, so only a rim shows around the piece
+    ghost: [0, 1].map(() => new MeshBasicMaterial({ transparent: true, opacity: .55 })),
+    pads: [.1, .3, .55].map(opacity => new MeshBasicMaterial({ transparent: true, opacity, side: DoubleSide, depthWrite: false })), // falls elsewhere, lands here, chosen
+    beam: new MeshBasicMaterial(),
     box: new LineBasicMaterial({ transparent: true }), floor: new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false }),
   };
-  let ink = {}, n = 0, spots = [], plates = [[], [], []], labels = [], box, floor, lastRing, beam, extra = [];
-  let mode = 'cube', axis = 0, layer = 0, hover = -1, pickable = null, line = null, lineAt = 0, lastCell = null;
+  let ink = {}, n = 0, spots = [], plates = [[], [], []], labels = [], box, floor, glows = [], ghosts = [], pads = [], beam, extra = [];
+  let mode = 'cube', axis = 0, layer = 0, hover = -1, pickable = null, targets = null, me = 0, aim = null, line = null, lineAt = 0, lastCell = null;
   let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, dirty = true, raf = 0, dead = false;
   // Everything about the view that can move smoothly. s: how far apart the layers are,
-  // p: how visible each set of layers is, f: how much everything but one layer is hidden.
+  // p: how visible each set of layers is, f: how grayed out all but the chosen layer are.
   let v = { ...START, d: 20, tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 }, move = null;
 
   function theme() {
     const css = getComputedStyle(document.documentElement);
-    for (const k of ['x', 'o', 'pick', 'muted', 'line', 'surface', 'bg']) ink[k] = new Color(css.getPropertyValue('--' + k).trim());
+    for (const k of ['x', 'o', 'pick', 'muted', 'ink', 'bg']) ink[k] = new Color(css.getPropertyValue('--' + k).trim());
     [ink.x, ink.o].forEach((c, i) => {
       mat.marks[i].color.copy(c);
       mat.marks[i].emissive.copy(c).multiplyScalar(.18);
       mat.dim[i].color.copy(c).lerp(ink.bg, .62);
+      mat.ghost[i].color.copy(c);
     });
+    mat.glow.color.copy(ink.ink);
+    for (const m of mat.pads) m.color.copy(ink.pick);
     mat.dot.color.copy(ink.muted).lerp(ink.bg, .35);
     mat.box.color.copy(ink.muted);
     mat.floor.color.copy(ink.muted);
@@ -115,9 +125,11 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     const e = [];
     for (const a of [-h, h]) for (const b of [-h, h]) e.push(-h, a, b, h, a, b, a, -h, b, a, h, b, a, b, -h, a, b, h);
     box = new LineSegments(keep(lineShape(e)), mat.box);
-    lastRing = new Mesh(shapes.last, mat.last);
+    glows = [0, 1].map(who => piece(who, mat.glow, shapes.glowBar, shapes.glowRing));
+    ghosts = [0, 1].map(who => piece(who, mat.ghost[who]));
+    pads = Array.from({ length: n * n }, () => new Mesh(shapes.pad, mat.pads[0]));
     beam = new Mesh(shapes.beam, mat.beam);
-    all.add(box, lastRing, beam);
+    all.add(box, ...glows, ...ghosts, ...pads, beam);
     labels = onLayer ? Array.from({ length: n }, (_, k) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -133,25 +145,32 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     lastCell = null;
   }
 
+  // X is two crossed bars, O a ring. Both are turned to face the viewer when drawn.
+  function piece(who, material, bar = shapes.bar, ring = shapes.ring) {
+    const g = new Group();
+    if (who) g.add(new Mesh(ring, material));
+    else for (const a of [1, -1]) {
+      const m = new Mesh(bar, material);
+      m.rotation.z = a * Math.PI / 4;
+      g.add(m);
+    }
+    return g;
+  }
   function setMark(s, who, now, how) {
     s.who = who;
     if (s.mark) s.holder.remove(s.mark);
     s.mark = null;
     s.dot.visible = who === null;
     if (who === null) return;
-    s.mark = new Group();
-    if (who === 0) for (const a of [1, -1]) {
-      const bar = new Mesh(shapes.bar, mat.marks[0]);
-      bar.rotation.z = a * Math.PI / 4;
-      s.mark.add(bar);
-    } else s.mark.add(new Mesh(shapes.ring, mat.marks[1]));
+    s.mark = piece(who, mat.marks[who]);
     s.holder.add(s.mark);
     s.born = how == null || calm.matches ? -1e9 : now + how.wait;
     s.falls = !!how?.fall;
   }
 
+  // pick: which layers have room; to: where a piece lands for each cell, or null when not my turn.
   // animate: null shows new pieces at once; { wait, fall } brings them in.
-  function update({ size, cells, last = null, line: won = null, pick = null, animate = null }) {
+  function update({ size, cells, last = null, line: won = null, pick = null, to = null, mine = 0, animate = null }) {
     if (size !== n) { setup(size); show(mode, axis, layer, true); }
     const now = performance.now();
     cells.forEach((who, i) => { if (spots[i].who !== who) setMark(spots[i], who, now, animate); });
@@ -159,6 +178,9 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     line = won;
     lastCell = last;
     pickable = pick;
+    targets = to;
+    me = mine;
+    if (!to) aim = null;
     wake();
   }
 
@@ -188,17 +210,20 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
       const [az, el] = OPEN_VIEW[axis];
       return { ...g, az, el, d: fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30) };
     }
-    const [az, el] = FACE_VIEW[axis], b = faceBox?.() ?? { size: H * .9, dy: 0 };
-    const d = n * H / (2 * b.size * TAN), t = new Vector3();
-    t[DIR[axis]] = (layer - (n - 1) / 2) * (1 + gap());
-    t.add(new Vector3(0, b.dy / H * 2 * d * TAN, 0).applyQuaternion(turnOf(az, el)));
-    return { ...g, az, el, d, tx: t.x, ty: t.y, tz: t.z, f: 1 };
+    const [az, el] = OPEN_VIEW[axis], split = fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30);
+    // Fingers need bigger squares, so on touch screens the view moves in on the chosen layer.
+    if (!touch.matches) return { ...g, az, el, d: split, f: 1 };
+    const flat = [n / 2, n / 2, n / 2];
+    flat[order[axis]] = 0;
+    const at = (layer - (n - 1) / 2) * (1 + gap());
+    return { ...g, az, el, d: Math.min(split, fit(az, el, boxPoints(...flat), 30, 30)), ['t' + DIR[axis]]: at, f: 1 };
   }
   function show(m, a = axis, k = layer, instant = false) {
     mode = m;
     axis = a;
     layer = k;
     hover = -1;
+    aim = null;
     spin = 0;
     const to = goalFor();
     v.az = to.az + ((v.az - to.az + 540) % 360 + 360) % 360 - 180; // turn the short way round
@@ -227,11 +252,16 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     camera.updateMatrixWorld();
     const wide = { x: 1 + w.s2, y: 1 + w.s0, z: 1 + w.s1 }, open = Math.max(w.p0, w.p1, w.p2);
     let busy = false;
+    const gray = new Color().copy(ink.muted).lerp(ink.bg, .6);
+    [ink.x, ink.o].forEach((c, i) => {
+      mat.off[i].color.copy(c).lerp(gray, w.f);
+      mat.off[i].emissive.copy(mat.off[i].color).multiplyScalar(.18);
+    });
+    mat.dotOff.color.copy(mat.dot.color).lerp(ink.bg, w.f * .6);
     for (const s of spots) {
-      const hidden = w.f * (s.at[axis] === layer ? 0 : 1);
+      const off = w.f > 0 && s.at[axis] !== layer;
+      s.dot.material = off ? mat.dotOff : mat.dot;
       s.holder.position.set(s.home.x * wide.x, s.home.y * wide.y, s.home.z * wide.z);
-      s.holder.visible = hidden < .98;
-      s.holder.scale.setScalar(1 - hidden);
       if (!s.mark) continue;
       s.holder.quaternion.copy(camera.quaternion);
       const x = clamp((now - s.born) / (s.falls ? DROP_MS : 300), 0, 1), out = line && now > lineAt && !line.includes(s.i);
@@ -239,19 +269,35 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
       s.mark.visible = now >= s.born;
       if (s.falls) s.holder.position.y += (1 - bounce(x)) * ((n - s.at[0]) * wide.y + .4);
       s.mark.scale.setScalar((s.falls ? 1 : Math.max(.01, pop(x))) * (out ? .55 : 1));
-      for (const m of s.mark.children) m.material = (out ? mat.dim : mat.marks)[s.who];
+      for (const m of s.mark.children) m.material = (out ? mat.dim : off ? mat.off : mat.marks)[s.who];
     }
     plates.forEach((set, a) => set.forEach((P, k) => {
-      const hidden = w.f * (k === layer ? 0 : 1), o = w['p' + a] * (1 - hidden), can = pickable?.[a][k], hot = hover === k && mode === 'split';
+      const off = k === layer ? 0 : w.f, o = w['p' + a], can = pickable?.[a][k], hot = hover === k && mode !== 'cube' && (mode === 'split' || k !== layer);
+      const tint = c => c.copy(can ? ink.pick : ink.muted).lerp(ink.muted, off);
       P.root.visible = o > .01;
       P.root.position[DIR[a]] = (k - (n - 1) / 2) * wide[DIR[a]];
-      P.fill.material.color.copy(can ? ink.pick : ink.muted);
-      P.fill.material.opacity = o * (hot ? .26 : can ? .1 : .09);
-      P.rim.material.color.copy(can ? ink.pick : ink.muted);
-      P.rim.material.opacity = o * (can || hot ? .95 : .45);
+      tint(P.fill.material.color);
+      P.fill.material.opacity = o * (hot ? .26 : can ? .1 : .09) * (1 - off * .5) * (can && k === layer ? 1 - w.f * .6 : 1);
+      tint(P.rim.material.color);
+      P.rim.material.opacity = o * ((can || hot ? .95 : .45) * (1 - off) + (hot ? .7 : .25) * off);
       P.grid.material.color.copy(ink.muted);
-      P.grid.material.opacity = o * .35;
+      P.grid.material.opacity = o * .35 * (1 - off * .5);
     }));
+    // The chosen layer: squares that can be picked, and where the piece would land.
+    const ready = mode === 'pick' && w.f > .6 && targets;
+    pads.forEach((pad, q) => {
+      const i = cellOn(n, axis, layer, Math.floor(q / n), q % n), to = ready && spots[i].who === null ? targets[i] : null;
+      pad.visible = to !== null;
+      if (!pad.visible) return;
+      pad.position.copy(spots[i].holder.position);
+      pad.quaternion.copy(plates[axis][layer].root.quaternion);
+      pad.material = mat.pads[i === aim ? 2 : to === i ? 1 : 0];
+    });
+    const land = ready && aim !== null ? targets[aim] : null;
+    ghosts.forEach((g, who) => {
+      g.visible = land !== null && who === me && spots[land].who === null;
+      if (g.visible) { g.position.copy(spots[land].holder.position); g.quaternion.copy(camera.quaternion); }
+    });
     const solid = 1 - open;
     box.visible = floor.root.visible = solid > .01;
     mat.box.opacity = .4 * solid;
@@ -261,15 +307,15 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     floor.grid.material.color.copy(ink.muted);
     floor.grid.material.opacity = .4 * solid;
     const L = lastCell === null || line ? null : spots[lastCell];
-    lastRing.visible = !!L && L.who !== null && now >= L.born + (L.falls ? DROP_MS * .6 : 0) && L.holder.visible;
-    if (lastRing.visible) {
-      lastRing.position.copy(L.holder.position);
-      lastRing.quaternion.copy(camera.quaternion);
-      lastRing.scale.copy(L.holder.scale);
-      mat.last.color.copy(L.who ? ink.o : ink.x);
-    }
+    glows.forEach((g, who) => {
+      g.visible = !!L && L.who === who && L.mark.visible;
+      if (!g.visible) return;
+      g.position.copy(L.holder.position);
+      g.quaternion.copy(camera.quaternion);
+      g.scale.copy(L.mark.scale);
+    });
     const grow = line ? clamp((now - lineAt) / 350, 0, 1) : 0;
-    beam.visible = grow > 0 && w.f < .5;
+    beam.visible = grow > 0;
     if (line && grow < 1) busy = true;
     if (beam.visible) {
       A.copy(spots[line[0]].holder.position);
@@ -285,20 +331,23 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
   }
 
   function placeLabels() {
-    const on = mode === 'split' && v['p' + axis] > .7;
+    const on = mode !== 'cube' && v['p' + axis] > .7;
     labels.forEach((b, k) => {
       b.hidden = !on;
       if (!on) return;
       const can = !!pickable?.[axis][k];
-      b.classList.toggle('can', can);
-      b.classList.toggle('hot', hover === k);
+      b.classList.toggle('can', can && (mode === 'split' || k === layer));
+      b.classList.toggle('hot', hover === k || (mode === 'pick' && k === layer));
       b.setAttribute('aria-label', layerLabel(axis, k));
       let best = null; // beside the corner that sticks out: left for horizontal layers, below for the others
       for (const x of [-.5, .5]) for (const y of [-.5, .5]) {
         const p = plates[axis][k].root.localToWorld(A.set(x * n, y * n, 0)).project(camera), sx = (p.x + 1) / 2 * W, sy = (1 - p.y) / 2 * H;
         if (!best || (axis === 0 ? sx < best[0] : sy > best[1])) best = [sx, sy];
       }
-      b.style.transform = `translate(-50%, -50%) translate(${best[0] - (axis === 0 ? 17 : 0)}px, ${best[1] + (axis === 0 ? 0 : 15)}px)`;
+      const [x, y] = [best[0] - (axis === 0 ? 17 : 0), best[1] + (axis === 0 ? 0 : 15)];
+      // Moved in on one layer, only its neighbors keep a number, or the rest would pile up at the edge.
+      if (mode === 'pick' && Math.abs(k - layer) > 1 && (x < 0 || y < 0 || x > W || y > H)) { b.hidden = true; return; }
+      b.style.transform = `translate(-50%, -50%) translate(${clamp(x, 14, W - 14)}px, ${clamp(y, 14, H - 14)}px)`;
     });
   }
 
@@ -338,11 +387,26 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
     free.el = clamp(free.el + el, -85, 85);
     if (!move) { v.az = free.az; v.el = free.el; }
   }
-  function layerAt(e) {
+  // What is under the pointer: a cell of the chosen layer first, then any other layer.
+  function under(e) {
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
-    const hit = ray.intersectObjects(plates[axis].map(P => P.fill), false)[0];
-    return hit ? plates[axis].findIndex(P => P.fill === hit.object) : -1;
+    const set = plates[axis];
+    if (mode === 'pick') {
+      const hit = ray.intersectObject(set[layer].fill, false)[0];
+      if (hit) {
+        const p = set[layer].root.worldToLocal(hit.point), spotIn = x => clamp(Math.floor(x + n / 2), 0, n - 1);
+        return { cell: cellOn(n, axis, layer, spotIn(-p.y), spotIn(p.x)), k: -1 };
+      }
+    }
+    const hit = ray.intersectObjects(set.map(P => P.fill), false)[0];
+    return { cell: null, k: hit ? set.findIndex(P => P.fill === hit.object) : -1 };
+  }
+  function point(e) {
+    const u = under(e), cell = u.cell !== null && targets && targets[u.cell] !== null ? u.cell : null;
+    canvas.style.cursor = cell !== null || u.k >= 0 ? 'pointer' : '';
+    if (u.k !== hover || cell !== aim) { hover = u.k; aim = cell; wake(); }
+    return { ...u, cell, inside: u.cell !== null };
   }
   function setZoom(z) {
     zoom = clamp(z, .7, 1.8);
@@ -358,19 +422,18 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
       if (grabs.size === 1) far = 0;
       if (grabs.size === 2) { pinch = spread() / zoom; far = 99; }
       coast = [0, 0];
+      if (mode === 'pick' && !move) point(e); // touch: shows the square until the finger lifts
     };
     canvas.onpointermove = e => {
       const was = grabs.get(e.pointerId);
       if (!was) {
-        if (mode !== 'split' || e.pointerType === 'touch') return;
-        const k = layerAt(e);
-        canvas.style.cursor = k < 0 ? '' : 'pointer';
-        if (k !== hover) { hover = k; wake(); }
+        if (mode !== 'cube' && e.pointerType !== 'touch' && !move) point(e);
         return;
       }
       const dx = e.clientX - was[0], dy = e.clientY - was[1];
       grabs.set(e.pointerId, [e.clientX, e.clientY]);
       far += Math.hypot(dx, dy);
+      if (mode === 'pick' && !move) point(e);
       if (mode !== 'cube') return;
       if (grabs.size === 2) return setZoom(spread() / pinch);
       if (far < 6) return;
@@ -385,13 +448,18 @@ export function createCube(host, { onLayer, onTap, faceBox, layerLabel = String,
       if (!grabs.delete(e.pointerId)) return;
       if (e.timeStamp - stamp > 60) coast = [0, 0]; // held still before letting go
       if (mode === 'cube') canvas.style.cursor = 'grab';
-      if (e.type === 'pointerup' && far < 8 && !move) {
-        if (mode === 'cube') onTap?.();
-        else if (mode === 'split') { const k = layerAt(e); if (k >= 0) onLayer?.(k); }
+      if (e.type === 'pointerup' && !move && !grabs.size) {
+        if (mode === 'cube') { if (far < 8) onTap?.(); } else {
+          const { cell, k, inside } = point(e);
+          if (cell !== null) onCell?.(cell);
+          else if (far < 8 && k >= 0) onLayer?.(k);
+          else if (far < 8 && !inside && mode === 'pick') onLayer?.(null); // beside the layers: show them all again
+        }
       }
+      if (e.pointerType !== 'mouse') { hover = -1; aim = null; }
       wake();
     };
-    canvas.onpointerleave = () => { if (hover >= 0) { hover = -1; wake(); } };
+    canvas.onpointerleave = () => { hover = -1; aim = null; wake(); };
     canvas.addEventListener('wheel', e => { if (mode !== 'cube') return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .001)); }, { passive: false });
   }
   canvas.addEventListener('webglcontextrestored', wake);

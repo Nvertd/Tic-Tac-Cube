@@ -1,5 +1,5 @@
 import { PLAYERS, SIZES, canSwap, cellAt, landing, placeOf, spot } from './game.js';
-import { createCube, DROP_MS, MOVE_MS } from './cube.js';
+import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { t } from './strings.js';
 import { randomName } from './names.js';
@@ -505,16 +505,14 @@ function lobby() {
 }
 
 // ---- Table: built once per game, then updated in place so marks can animate -
-// Views: 'cube' turns freely, 'split' holds still with the layers apart, 'layer' is one
-// layer drawn flat. T.axis says which way the layers run: 0 horizontal, 1 front, 2 side.
+// Views: 'cube' turns freely, 'split' holds still with the layers apart, 'layer' has one
+// layer chosen and the rest grayed out. Without 3D, the chosen layer is drawn flat. T.axis says which way the layers run: 0 horizontal, 1 front, 2 side.
 const AXES = ['horizontal', 'front', 'side'];
 const slab = path => '<path d="M12 2.800l8 4.600v9.200l-8 4.600-8-4.600V7.400z" opacity=".45"/>' + path;
 const VIEW_ICONS = [
   '<path d="M12 2.800l8 4.600v9.200l-8 4.600-8-4.600V7.400zM4 7.400l8 4.600 8-4.600M12 12v9.200"/>',
   slab('<path d="M4 12l8 4.600 8-4.600-8-4.600z"/>'), slab('<path d="M8 5.100v9.200l8 4.600V9.700z"/>'), slab('<path d="M16 5.100v9.200l-8 4.600V9.700z"/>'),
 ];
-// The cell at a place on the flat drawing of a layer, seen from above, the front or the left.
-const cellOn = (n, axis, k, y, x) => (axis === 0 ? cellAt(n, k, y, x) : axis === 1 ? cellAt(n, n - 1 - y, k, x) : cellAt(n, n - 1 - y, x, k));
 const layerOf = (n, axis, i) => placeOf(n, i)[axis];
 
 function buildTable(g) {
@@ -537,11 +535,8 @@ function buildTable(g) {
     el('.table', {}, T.people.map(P => P.root), T.status, el('.stage', {}, T.space, T.sheet), T.views));
   screen(T.root);
   T.cube = putCube(T.space, {
-    onLayer: k => look('layer', T.axis, k), onTap: () => look('split', T.axis), layerLabel: (a, k) => t('layerName', { view: t(AXES[a]), k: k + 1 }),
-    faceBox() { // where the flat drawing sits, so the 3D layer lands exactly on it
-      const a = T.space.getBoundingClientRect(), b = T.grid.getBoundingClientRect();
-      return { size: b.width, dy: b.top + b.height / 2 - a.top - a.height / 2 };
-    },
+    onLayer: k => (k === null ? look('split') : look('layer', T.axis, k)), onCell: choose, onTap: () => look('split', T.axis),
+    layerLabel: (a, k) => t('layerName', { view: t(AXES[a]), k: k + 1 }),
   });
   if (!T.cube) { // no 3D on this device: the flat layers still work
     T.view = 'layer';
@@ -557,17 +552,15 @@ function look(view, axis = table.axis, layer = table.layer) {
   clearTimeout(T.back);
   if (!T.cube) view = 'layer';
   if (T.view === view && T.axis === axis && T.layer === layer) return;
-  const slide = T.view === 'layer' && view === 'layer';
   Object.assign(T, { view, axis, layer });
-  T.moved = slide ? 0 : performance.now();
-  drawSheet(!slide);
-  T.cube?.show(view === 'layer' ? 'face' : view, axis, layer, slide);
+  drawSheet(true);
+  T.cube?.show(view === 'layer' ? 'pick' : view, axis, layer);
   drawStatus();
 }
 
-// The flat drawing of one layer.
+// The flat drawing of one layer, only for browsers without 3D.
 function drawSheet(entering) {
-  const T = table, g = state.game, n = g.size, on = T.view === 'layer', me = g.seats.indexOf(state.you);
+  const T = table, g = state.game, n = g.size, on = !T.cube, me = g.seats.indexOf(state.you);
   T.root.classList.toggle('flat', on);
   T.sheet.inert = !on;
   [...T.views.children].forEach((b, i) => b.setAttribute('aria-pressed', String((T.cube ? i : i + 1) === (T.view === 'cube' ? 0 : T.axis + 1))));
@@ -614,7 +607,7 @@ function drawSheet(entering) {
 
 function choose(i) {
   const T = table, g = state.game;
-  if (!T.canMove || performance.now() - T.moved < MOVE_MS) return; // still turning
+  if (!T.canMove) return;
   net.send(canSwap(g) && i === g.last ? { t: 'swap', no: g.no } : { t: 'play', no: g.no, cell: i });
 }
 
@@ -672,15 +665,14 @@ function drawTable() {
   const byMe = news && g.cells[g.last] === me;
   T.moves = g.moves;
   T.swapped = g.swapped;
-  const seen = T.view === 'layer' && layerOf(n, T.axis, g.last ?? 0) === T.layer; // the new piece shows on the flat drawing
   const fall = g.gravity && !swapped, land = fall ? DROP_MS : 300;
   const leaving = news && T.cube && T.view === 'layer' && (byMe || over); // back to the cube once the piece is down
-  const wait = leaving && !seen ? MOVE_MS : 0;
-  T.cube?.update({ size: n, cells: g.cells, last: g.last, line: g.line, pick: T.open, animate: news && !(T.view === 'layer' && seen) ? { wait, fall } : null });
+  const to = T.canMove ? g.cells.map((_, i) => (canSwap(g) && i === g.last ? i : landing(g, i))) : null;
+  T.cube?.update({ size: n, cells: g.cells, last: g.last, line: g.line, pick: T.open, to, mine: me, animate: news ? { wait: 0, fall } : null });
   drawSheet();
   if (over && g.line) T.cube?.faceLine(g.line);
   if (leaving) {
-    if (seen) T.back = setTimeout(() => table === T && look('cube'), land + 250); else look('cube');
+    T.back = setTimeout(() => table === T && look('cube'), land + 250);
   } else if (news && over && T.view !== 'layer') { T.view = ''; look('cube'); }
   drawStatus();
   askHost(T, T.missing && gone);
@@ -689,7 +681,7 @@ function drawTable() {
 
   if (!over) return;
   const reveal = () => { if (table === T && state?.game?.no === g.no) result(T, showing); };
-  if (news) T.reveal = Date.now() + wait + land + 350;
+  if (news) T.reveal = Date.now() + land + 350;
   const left = (T.reveal ?? 0) - Date.now();
   if (left > 0) { clearTimeout(T.timer); T.timer = setTimeout(reveal, left); } else reveal();
 }
