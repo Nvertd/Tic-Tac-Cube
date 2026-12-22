@@ -15,7 +15,8 @@ const DIR = ['y', 'z', 'x'];
 // The cell at a place on a layer, counted from its top left, seen from above, the front or the left.
 export const cellOn = (n, axis, k, y, x) => (axis === 0 ? cellAt(n, k, y, x) : axis === 1 ? cellAt(n, n - 1 - y, k, x) : cellAt(n, n - 1 - y, x, k));
 const touch = matchMedia('(pointer: coarse)');
-const OPEN_VIEW = [[-30, 28], [-50, 20], [-40, 20]]; // turn and tilt while separated
+// While separated, each direction can be seen from four sides: the turns, then the tilt.
+const OPEN_VIEW = [[[-30, 60, 150, -120], 28], [[-50, 50, 130, -130], 20], [[-40, 40, 140, -140], 20]];
 const START = { az: -30, el: 22 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -201,16 +202,21 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   // The same distance from every side, so the cube never changes size while it turns.
   const freeDistance = () => n * .87 / Math.sin(Math.atan(TAN * Math.min(1, W / H))) / zoom;
   const gap = () => n * .62;
+  // The one of the four sides closest to how the player left the free cube.
+  function openView() {
+    const [turns, el] = OPEN_VIEW[axis], off = az => Math.abs(((az - free.az) % 360 + 540) % 360 - 180);
+    return [turns.reduce((a, b) => (off(b) < off(a) ? b : a)), el];
+  }
   function goalFor() {
     const zero = { tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 };
     if (mode === 'cube') return { ...zero, az: free.az, el: free.el, d: freeDistance() };
     const g = { ...zero, ['s' + axis]: gap(), ['p' + axis]: 1 }, half = [n / 2, n / 2, n / 2], order = [1, 2, 0];
     half[order[axis]] += gap() * (n - 1) / 2;
     if (mode === 'split') {
-      const [az, el] = OPEN_VIEW[axis];
+      const [az, el] = openView();
       return { ...g, az, el, d: fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30) };
     }
-    const [az, el] = OPEN_VIEW[axis], split = fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30);
+    const [az, el] = openView(), split = fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30);
     // Fingers need bigger squares, so on touch screens the view moves in on the chosen layer.
     if (!touch.matches) return { ...g, az, el, d: split, f: 1 };
     const flat = [n / 2, n / 2, n / 2];
@@ -224,6 +230,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     layer = k;
     hover = -1;
     aim = null;
+    coast = [0, 0];
     spin = 0;
     const to = goalFor();
     v.az = to.az + ((v.az - to.az + 540) % 360 + 360) % 360 - 180; // turn the short way round
