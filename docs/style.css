@@ -132,8 +132,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .corner.left { right: auto; left: 16px; }
 a.iconbtn { color: inherit; }
 .corner.left svg { transform: scaleX(-1); } /* the arrow points out of the room */
-.changelog { position: absolute; right: 16px; bottom: 6px; min-height: 32px; font-size: .8125rem; color: var(--muted); }
-.changelog:hover { color: var(--ink); }
+.corner.low { top: auto; bottom: 8px; }
 /* Dates, a line with a dot per change, and titles. Scrolls by itself, so Close stays in view. */
 .timeline { list-style: none; padding: 0; max-height: min(336px, 100dvh - 220px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .timeline li { position: relative; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 36px; padding: 13px 8px 13px 0; line-height: 1.4; }
