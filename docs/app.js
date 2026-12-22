@@ -2,6 +2,7 @@ import { PLAYERS, SIZES, canSwap, cellAt, landing, linesOf, placeOf, spot } from
 import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { t } from './strings.js';
+import { CHANGES } from './changes.js';
 import { randomName } from './names.js';
 import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
 import { cleanName, NAME_MAX } from './room.js';
@@ -172,7 +173,7 @@ const saveMe = d => { me.name = d.name.trim(); me.avatar = d.avatar; for (const 
 const profile = () => ({ name: me.name, avatar: me.avatar });
 
 function dialog(...kids) {
-  const d = el('dialog', { onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, el('div', {}, kids.map(k => typeof k === 'function' ? k(() => d.close()) : k)));
+  const d = el('dialog', { onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, el('div', {}, kids.flat().map(k => typeof k === 'function' ? k(() => d.close()) : k)));
   d.tabIndex = -1;
   document.body.append(d);
   d.showModal();
@@ -192,6 +193,12 @@ function credit() {
 }
 function howTo() {
   dialog(el('h2', {}, t('howTo')), el('dl', {}, t('rules').map(([a, b]) => el('div', {}, el('dt', {}, a), el('dd', {}, b)))),
+    close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
+}
+function changeLog() {
+  const day = date => new Date(date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  dialog(el('h2', {}, t('changeLog')), CHANGES.map(({ date, items }) => el('section.changes', {}, el('h3', {}, day(date)),
+    el('dl', {}, items.map(([a, b]) => el('div', {}, el('dt', {}, a), el('dd', {}, b)))))),
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 
@@ -444,7 +451,7 @@ function home(error) {
     err.hidden = false;
   };
   const games = el('a.link.iconbtn', { href: GAMES_URL, title: t('allGames'), ariaLabel: t('allGames') }, icon(HOUSE));
-  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, themeButton()), el('div.homebox.split', {},
+  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, themeButton()), el('button.link.changelog', { type: 'button', onclick: changeLog }, t('changeLog')), el('div.homebox.split', {},
     el('.brand', {}, showpiece(), el('h1', {}, t('title')), credit(), el('p', {}, t('tagline'))),
     el('.setup', {}, profileFields(draft), err,
     el('.actions', {},

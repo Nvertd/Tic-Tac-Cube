@@ -48,7 +48,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .avatar { --s: 52px; width: var(--s); height: var(--s); border-radius: 50%; flex: none; display: grid; place-items: center; overflow: hidden; font-weight: 800; font-size: calc(var(--s) * .4); color: #fff; background: var(--ink) center / cover; }
 
 /* ---- Home and lobby ---- */
-.home { min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; }
+.home { position: relative; min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; }
 .homebox { width: min(100%, 380px); display: grid; gap: 28px; }
 .brand { display: grid; gap: 10px; }
 .me { display: flex; gap: 14px; align-items: center; }
@@ -132,6 +132,10 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .corner.left { right: auto; left: 16px; }
 a.iconbtn { color: inherit; }
 .corner.left svg { transform: scaleX(-1); } /* the arrow points out of the room */
+.changelog { position: absolute; right: 16px; bottom: 6px; min-height: 32px; font-size: .8125rem; color: var(--muted); }
+.changelog:hover { color: var(--ink); }
+.changes { display: grid; gap: 10px; }
+.changes h3 { font-size: .875rem; font-weight: 600; color: var(--muted); }
 .lobby { padding-top: 64px; } /* keep the QR code clear of the corner buttons */
 .icon { display: grid; place-items: center; }
 .icon svg { width: 22px; height: 22px; }

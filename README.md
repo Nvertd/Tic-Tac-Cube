@@ -36,6 +36,7 @@ Open the address it prints in two tabs. Each tab is a separate player.
 | `docs/net.js` | Connection to the game server |
 | `docs/app.js`, `docs/style.css` | Interface |
 | `docs/strings.js` | All text |
+| `docs/changes.js` | The change log on the home page |
 | `docs/names.js` | Random player names |
 | `worker/index.js` | Cloudflare wrapper around `room.js` |
 
