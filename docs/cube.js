@@ -9,6 +9,17 @@ import { cellAt, placeOf } from './game.js';
 
 const FOV = 28, TAN = Math.tan(FOV * Math.PI / 360);
 const MOVE_MS = 450; // the camera's trip between views
+// Every size in one place. Lengths count in squares of the cube, so .5 is half a square.
+export const LOOK = {
+  cube: 1, // the free cube, against a size that just fits
+  layers: 1, // the separated layers, against a size that just fits
+  gap: 2.5, // space between layers on 4x4x4; larger cubes scale it up
+  lean: 12, // degrees the view turns toward a chosen layer
+  closeMouse: 0, closeTouch: 1, // how far the view moves in on a chosen layer, from 0 to 1
+  piece: 1, thick: .075, glow: .043, // piece size, stroke and the outline of the last piece
+  dot: .045, frame: .05, beam: .05, square: .88, // empty cells, layer borders, winning line, yellow squares
+  number: 15, // layer numbers, in pixels
+};
 export const DROP_MS = 520; // a piece falling into place
 // Axis 0 stacks horizontal layers, 1 runs front to back (rows), 2 left to right (columns).
 const DIR = ['y', 'z', 'x'];
@@ -17,9 +28,6 @@ export const cellOn = (n, axis, k, y, x) => (axis === 0 ? cellAt(n, k, y, x) : a
 const touch = matchMedia('(pointer: coarse)');
 // While separated, each direction can be seen from four sides: the turns, then the tilt.
 const OPEN_VIEW = [[[-30, 60, 150, -120], 28], [[-50, 50, 130, -130], 20], [[-40, 40, 140, -140], 20]];
-// Choosing a layer turns everything a little further, so that layer faces the viewer more:
-// horizontal layers tilt up, the others turn toward the viewer.
-const LEAN = 12;
 const START = { az: -30, el: 22 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -46,7 +54,7 @@ function lineShape(points) {
   return g;
 }
 
-export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, still = false } = {}) {
+export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, still = false, fingers = () => touch.matches } = {}) {
   let renderer;
   try { renderer = new WebGLRenderer({ antialias: true, alpha: true }); } catch { return null; }
   const canvas = renderer.domElement;
@@ -58,10 +66,16 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   camera.add(sun); // light follows the viewer, so pieces look the same from every side
   scene.add(camera, sky, all);
 
-  const shapes = {
-    dot: new SphereGeometry(.045, 10, 8), bar: new CapsuleGeometry(.075, .58, 5, 12), ring: new TorusGeometry(.255, .075, 12, 32),
-    glowBar: new CapsuleGeometry(.118, .58, 5, 12), glowRing: new TorusGeometry(.255, .118, 12, 32), pad: new PlaneGeometry(.88, .88), beam: new CapsuleGeometry(.05, 1, 4, 10),
-  };
+  let shapes = {};
+  function cutShapes() {
+    for (const o of Object.values(shapes)) o.dispose();
+    const { piece: big, thick, glow, dot, square, beam: line } = LOOK, bar = w => new CapsuleGeometry(w, .58 * big, 5, 12), ring = w => new TorusGeometry(.255 * big, w, 12, 32);
+    shapes = {
+      dot: new SphereGeometry(dot, 10, 8), bar: bar(thick), ring: ring(thick), glowBar: bar(thick + glow), glowRing: ring(thick + glow),
+      pad: new PlaneGeometry(square, square), beam: new CapsuleGeometry(line, 1, 4, 10),
+    };
+  }
+  cutShapes();
   const mat = {
     dot: new MeshBasicMaterial(), marks: [new MeshStandardMaterial({ roughness: .5 }), new MeshStandardMaterial({ roughness: .5 })],
     dim: [new MeshBasicMaterial(), new MeshBasicMaterial()],
@@ -81,7 +95,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   let v = { ...START, d: 20, tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 }, move = null;
 
   function theme() {
-    const css = getComputedStyle(document.documentElement);
+    const css = getComputedStyle(host);
     for (const k of ['x', 'o', 'pick', 'muted', 'ink', 'bg']) ink[k] = new Color(css.getPropertyValue('--' + k).trim());
     [ink.x, ink.o].forEach((c, i) => {
       mat.marks[i].color.copy(c);
@@ -112,7 +126,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     });
     const grid = [];
     for (let k = 1; k < n; k++) grid.push(k - h, -h, 0, k - h, h, 0, -h, k - h, 0, h, k - h, 0);
-    const G = { fill: keep(new PlaneGeometry(n, n)), rim: keep(frameShape(n, .05)), grid: keep(lineShape(grid)) };
+    const G = { fill: keep(new PlaneGeometry(n, n)), rim: keep(frameShape(n, LOOK.frame)), grid: keep(lineShape(grid)) };
     const plate = (a, fillMat) => {
       const root = new Group();
       if (a === 0) root.rotation.x = -Math.PI / 2;
@@ -139,6 +153,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       b.type = 'button';
       b.className = 'layerno';
       b.textContent = k + 1;
+      b.style.fontSize = LOOK.number + 'px';
       b.onclick = () => onLayer(k);
       b.onpointerenter = () => { hover = k; wake(); };
       b.onpointerleave = () => { hover = -1; wake(); };
@@ -203,16 +218,16 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   }
   const boxPoints = (x, y, z) => [-1, 1].flatMap(a => [-1, 1].flatMap(b => [-1, 1].map(c => [a * x, b * y, c * z])));
   // The same distance from every side, so the cube never changes size while it turns.
-  const freeDistance = () => n * .87 / Math.sin(Math.atan(TAN * Math.min(1, W / H))) / zoom;
-  const gap = () => n * .62;
+  const freeDistance = () => n * .87 / Math.sin(Math.atan(TAN * Math.min(1, W / H))) / zoom / LOOK.cube;
+  const gap = () => n / 4 * LOOK.gap;
   // The one of the four sides closest to how the player left the free cube.
   function openView() {
     const [turns, el] = OPEN_VIEW[axis], off = az => Math.abs(((az - free.az) % 360 + 540) % 360 - 180);
     const az = turns.reduce((a, b) => (off(b) < off(a) ? b : a));
     if (mode !== 'pick') return [az, el];
-    if (axis === 0) return [az, el + LEAN];
+    if (axis === 0) return [az, el + LOOK.lean];
     const flat = Math.sign(az) * (axis === 1 ? (Math.abs(az) < 90 ? 0 : 180) : 90); // where the layers would face us fully
-    return [az + Math.sign(flat - az) * LEAN, el];
+    return [az + Math.sign(flat - az) * LOOK.lean, el];
   }
   function goalFor() {
     const zero = { tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 };
@@ -221,15 +236,15 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     half[order[axis]] += gap() * (n - 1) / 2;
     if (mode === 'split') {
       const [az, el] = openView();
-      return { ...g, az, el, d: fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30) };
+      return { ...g, az, el, d: fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30) / LOOK.layers };
     }
-    const [az, el] = openView(), split = fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30);
+    const [az, el] = openView(), split = fit(az, el, boxPoints(...half), axis === 0 ? 34 : 10, axis === 0 ? 8 : 30) / LOOK.layers;
     // Fingers need bigger squares, so on touch screens the view moves in on the chosen layer.
-    if (!touch.matches) return { ...g, az, el, d: split, f: 1 };
+    const close = fingers() ? LOOK.closeTouch : LOOK.closeMouse;
     const flat = [n / 2, n / 2, n / 2];
     flat[order[axis]] = 0;
     const at = (layer - (n - 1) / 2) * (1 + gap());
-    return { ...g, az, el, d: Math.min(split, fit(az, el, boxPoints(...flat), 30, 30)), ['t' + DIR[axis]]: at, f: 1 };
+    return { ...g, az, el, d: split + (Math.min(split, fit(az, el, boxPoints(...flat), 30, 30)) - split) * close, ['t' + DIR[axis]]: at * close, f: 1 };
   }
   function show(m, a = axis, k = layer, instant = false) {
     mode = m;
@@ -501,6 +516,13 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
 
   return {
     host, update, show, theme,
+    // For the size tool: draws everything again after LOOK has changed.
+    resize() {
+      const was = { cells: spots.map(s => s.who), last: lastCell, line, pick: pickable, to: targets, mine: me }, size = n;
+      cutShapes();
+      n = 0;
+      update({ size, ...was });
+    },
     spin(speed) { spin = calm.matches ? 0 : speed; wake(); },
     // Turns the free view to the side that shows a line best.
     faceLine(cells) { Object.assign(free, bestSide(cells)); zoom = 1; },
