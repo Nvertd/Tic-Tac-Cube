@@ -14,6 +14,7 @@ export const LOOK = {
   cube: 1.15, // the free cube, against a size that just fits
   layers: .99, // the separated layers, against a size that just fits
   gap: 2.5, // space between layers on 4x4x4; larger cubes scale it up
+  pull: .6, near: 48, // extra space around the layer near the mouse, and how near that is in pixels
   lean: 20, // degrees the view turns toward a chosen layer
   closeMouse: .35, closeTouch: 1, // how far the view moves in on a chosen layer, from 0 to 1
   piece: .83, thick: .055, glow: .03, // piece size, stroke and the outline of the last piece
@@ -90,6 +91,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   };
   let ink = {}, n = 0, spots = [], plates = [[], [], []], labels = [], box, floor, glows = [], ghosts = [], pads = [], beam, extra = [];
   let mode = 'cube', axis = 0, layer = 0, hover = -1, pickable = null, targets = null, me = 0, aim = null, line = null, lineAt = 0, lastCell = null;
+  let near = -1, pulls = [[], [], []]; // the layer near the mouse, and how far each layer has moved out of its way
   let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, over = 0, dirty = true, raf = 0, dead = false;
   // Everything about the view that can move smoothly. s: how far apart the layers are,
   // p: how visible each set of layers is, f: how grayed out all but the chosen layer are.
@@ -118,6 +120,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     all.clear();
     labels.forEach(l => l.remove());
     n = size;
+    pulls = [0, 1, 2].map(() => Array(n).fill(0));
     const h = n / 2, keep = o => (extra.push(o), o);
     spots = Array.from({ length: n ** 3 }, (_, i) => {
       const [l, r, c] = placeOf(n, i), holder = new Group(), dot = new Mesh(shapes.dot, mat.dot);
@@ -156,8 +159,8 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       b.textContent = k + 1;
       b.style.fontSize = LOOK.number + 'px';
       b.onclick = () => onLayer(k);
-      b.onpointerenter = () => { hover = k; wake(); };
-      b.onpointerleave = () => { hover = -1; wake(); };
+      b.onpointerenter = e => { hover = k; if (e.pointerType !== 'touch') near = k; wake(); };
+      b.onpointerleave = e => { hover = -1; near = closest(e); wake(); };
       host.append(b);
       return b;
     }) : [];
@@ -251,7 +254,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     mode = m;
     axis = a;
     layer = k;
-    hover = -1;
+    hover = near = -1;
     aim = null;
     coast = [0, 0];
     spin = 0;
@@ -274,6 +277,19 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     return best;
   }
 
+  // The layer near the mouse stays where it is and the others move away on both sides, so it
+  // never slips out from under the mouse. Not with a winning line showing, which has to stay straight.
+  function easePulls(dt) {
+    let busy = false;
+    pulls.forEach((set, a) => set.forEach((x, k) => {
+      const to = near >= 0 && a === axis && mode !== 'cube' && !line ? Math.sign(k - near) * LOOK.pull * n / 4 : 0;
+      if (x === to) return;
+      set[k] = calm.matches || Math.abs(to - x) < .004 ? to : x + (to - x) * (1 - Math.exp(-dt / 80));
+      busy = true;
+    }));
+    return busy;
+  }
+
   // ---- Drawing ----
   const A = new Vector3(), B = new Vector3(), UP = new Vector3(0, 1, 0);
   function draw(w, now) {
@@ -282,6 +298,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     camera.far = w.d + n * 8;
     camera.updateMatrixWorld();
     const wide = { x: 1 + w.s2, y: 1 + w.s0, z: 1 + w.s1 }, open = Math.max(w.p0, w.p1, w.p2);
+    const away = (a, k) => pulls[a][k] * w['s' + a] / gap();
     let busy = false;
     const gray = new Color().copy(ink.muted).lerp(ink.bg, .6);
     [ink.x, ink.o].forEach((c, i) => {
@@ -292,7 +309,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     for (const s of spots) {
       const off = w.f > 0 && s.at[axis] !== layer;
       s.dot.material = off ? mat.dotOff : mat.dot;
-      s.holder.position.set(s.home.x * wide.x, s.home.y * wide.y, s.home.z * wide.z);
+      s.holder.position.set(s.home.x * wide.x + away(2, s.at[2]), s.home.y * wide.y + away(0, s.at[0]), s.home.z * wide.z + away(1, s.at[1]));
       if (!s.mark) continue;
       s.holder.quaternion.copy(camera.quaternion);
       const x = clamp((now - s.born) / (s.falls ? DROP_MS : 300), 0, 1), out = line && now > lineAt && !line.includes(s.i);
@@ -306,7 +323,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
       const off = k === layer ? 0 : w.f, o = w['p' + a], can = pickable?.[a][k], hot = hover === k && mode !== 'cube' && (mode === 'split' || k !== layer);
       const tint = c => c.copy(can ? ink.pick : ink.muted).lerp(ink.muted, off);
       P.root.visible = o > .01;
-      P.root.position[DIR[a]] = (k - (n - 1) / 2) * wide[DIR[a]];
+      P.root.position[DIR[a]] = (k - (n - 1) / 2) * wide[DIR[a]] + away(a, k);
       tint(P.fill.material.color);
       P.fill.material.opacity = o * (hot ? .26 : can ? .1 : .09) * (1 - off * .5) * (can && k === layer ? 1 - w.f * .6 : 1);
       tint(P.rim.material.color);
@@ -406,6 +423,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
         dirty = true;
       }
     }
+    if (easePulls(dt)) dirty = true;
     if (draw(v, now)) dirty = true;
     placeLabels();
     if (dirty) wake();
@@ -438,10 +456,28 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     const hit = ray.intersectObjects(set.map(P => P.fill), false)[0];
     return { cell: null, k: hit ? set.findIndex(P => P.fill === hit.object) : -1 };
   }
+  // The layer closest to the mouse on screen, when it is not over one. -1 if none is near.
+  function closest(e) {
+    if (e.pointerType === 'touch' || mode === 'cube') return -1;
+    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    let best = -1, least = LOOK.near;
+    plates[axis].forEach((P, k) => {
+      const at = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([x, y]) => {
+        const p = P.root.localToWorld(A.set(x * n, y * n, 0)).project(camera);
+        return [(p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height];
+      });
+      at.forEach(([ax, ay], i) => {
+        const [bx, by] = at[(i + 1) % 4], dx = bx - ax, dy = by - ay, t = clamp(((mx - ax) * dx + (my - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        const d = Math.hypot(ax + dx * t - mx, ay + dy * t - my);
+        if (d < least) { least = d; best = k; }
+      });
+    });
+    return best;
+  }
   function point(e) {
-    const u = under(e), cell = u.cell !== null && targets && targets[u.cell] !== null ? u.cell : null;
+    const u = under(e), by = e.pointerType === 'touch' ? -1 : u.cell !== null ? layer : u.k >= 0 ? u.k : closest(e), cell = u.cell !== null && targets && targets[u.cell] !== null ? u.cell : null;
     canvas.style.cursor = cell !== null || u.k >= 0 ? 'pointer' : '';
-    if (u.k !== hover || cell !== aim) { hover = u.k; aim = cell; wake(); }
+    if (u.k !== hover || cell !== aim || by !== near) { hover = u.k; aim = cell; near = by; wake(); }
     return { ...u, cell, inside: u.cell !== null };
   }
   function setZoom(z) {
@@ -492,10 +528,10 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
         else if (far < 8 && !inside && mode === 'pick') onLayer?.(null); // beside the layers: show them all again
       }
     }
-    if (e.pointerType !== 'mouse') { hover = -1; aim = null; }
+    if (e.pointerType !== 'mouse') { hover = near = -1; aim = null; }
     wake();
   };
-  canvas.onpointerleave = () => { hover = -1; aim = null; wake(); };
+  canvas.onpointerleave = () => { hover = near = -1; aim = null; wake(); };
   canvas.addEventListener('wheel', e => { if (mode !== 'cube' || turntable) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .001)); }, { passive: false });
   canvas.addEventListener('webglcontextrestored', wake);
 
@@ -509,7 +545,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     camera.setViewOffset(W, H, -over, -over, W + 2 * over, H + 2 * over);
     trim();
   }
-  function trim() { canvas.style.clipPath = `inset(${mode === 'cube' ? 0 : over}px)`; }
+  function trim() { canvas.style.clipPath = `inset(${mode === 'pick' && fingers() ? over : 0}px)`; }
 
   const watcher = new ResizeObserver(() => {
     const w = host.clientWidth, h = host.clientHeight;
