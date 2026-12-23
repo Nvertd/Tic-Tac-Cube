@@ -292,6 +292,7 @@ dialog:focus { outline: none; }
 .options { display: grid; gap: 10px; }
 .option { display: flex; align-items: center; gap: 12px; min-height: 52px; background: var(--raise); }
 .option:hover { background: var(--line); }
+@media (max-height: 460px) and (min-width: 520px) { .options { grid-template-columns: 1fr 1fr; } .options .build { grid-column: 1 / -1; } }
 /* A border that drains until the window closes by itself. */
 .countdown { position: absolute; inset: 0; pointer-events: none; }
 .countdown svg { display: block; width: 100%; height: 100%; }
