@@ -92,10 +92,11 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   let ink = {}, n = 0, spots = [], plates = [[], [], []], labels = [], box, floor, glows = [], ghosts = [], pads = [], beam, extra = [];
   let mode = 'cube', axis = 0, layer = 0, hover = -1, pickable = null, targets = null, me = 0, aim = null, line = null, lineAt = 0, lastCell = null;
   let near = -1, pulls = [[], [], []]; // the layer near the mouse, and how far each layer has moved out of its way
-  let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, over = 0, dirty = true, raf = 0, dead = false;
+  let free = { ...START }, zoom = 1, spin = 0, W = 1, H = 1, over = 0, edge = 0, dirty = true, raf = 0, dead = false;
   // Everything about the view that can move smoothly. s: how far apart the layers are,
-  // p: how visible each set of layers is, f: how grayed out all but the chosen layer are.
-  let v = { ...START, d: 20, tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 }, move = null;
+  // p: how visible each set of layers is, f: how grayed out all but the chosen layer are,
+  // px and py: how far the picture is shifted, in pixels.
+  let v = { ...START, d: 20, tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0, px: 0, py: 0 }, move = null;
 
   function theme() {
     const css = getComputedStyle(host);
@@ -234,7 +235,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     return [az + Math.sign(flat - az) * LOOK.lean, el];
   }
   function goalFor() {
-    const zero = { tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0 };
+    const zero = { tx: 0, ty: 0, tz: 0, s0: 0, s1: 0, s2: 0, p0: 0, p1: 0, p2: 0, f: 0, px: 0, py: 0 };
     if (mode === 'cube') return { ...zero, az: free.az, el: free.el, d: freeDistance() };
     const g = { ...zero, ['s' + axis]: gap(), ['p' + axis]: 1 }, half = [n / 2, n / 2, n / 2], order = [1, 2, 0];
     half[order[axis]] += gap() * (n - 1) / 2;
@@ -248,7 +249,33 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
     const flat = [n / 2, n / 2, n / 2];
     flat[order[axis]] = 0;
     const at = (layer - (n - 1) / 2) * (1 + gap());
-    return { ...g, az, el, d: split + (Math.min(split, fit(az, el, boxPoints(...flat), 30, 30)) - split) * close, ['t' + DIR[axis]]: at * close, f: 1 };
+    const to = { ...g, az, el, d: split + (Math.min(split, fit(az, el, boxPoints(...flat), 30, 30)) - split) * close, ['t' + DIR[axis]]: at * close, f: 1 };
+    return fingers() ? to : { ...to, ...shiftFor(to) };
+  }
+  // Moving in on a layer pushes the others past the edges. This slides the picture, without changing
+  // any size, so that they stick out as little as possible and evenly, with the chosen one fully in.
+  function shiftFor(to) {
+    turnOf(to.az, to.el, qa).invert();
+    const h = n / 2, order = [1, 2, 0], all = [Infinity, -Infinity, Infinity, -Infinity], mine = [...all];
+    for (let k = 0; k < n; k++) {
+      const at = (k - (n - 1) / 2) * (1 + gap()) + Math.sign(k - layer) * LOOK.pull * n / 4;
+      for (const a of [-h, h]) for (const b of [-h, h]) {
+        const p = [a, b];
+        p.splice(order[axis], 0, at);
+        // p is x, y, z: the layer's own direction is at its place, the other two run across it.
+        corner.set(p[0] - to.tx, p[1] - to.ty, p[2] - to.tz).applyQuaternion(qa);
+        const size = H / 2 / TAN / (to.d - corner.z), x = W / 2 + corner.x * size, y = H / 2 - corner.y * size;
+        for (const box of k === layer ? [all, mine] : [all]) {
+          box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x);
+          box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y);
+        }
+      }
+    }
+    const slide = (lo, hi, from, till, side) => {
+      const even = (side - lo - hi) / 2, x = hi - lo > side ? even : clamp(0, -lo, side - hi);
+      return till - from > side - 16 ? x : clamp(x, 8 - from, side - 8 - till);
+    };
+    return { px: slide(all[0], all[1], mine[0], mine[1], W), py: slide(all[2], all[3], mine[2], mine[3], H) };
   }
   function show(m, a = axis, k = layer, instant = false) {
     mode = m;
@@ -396,7 +423,8 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
         const p = plates[axis][k].root.localToWorld(A.set(x * n, y * n, 0)).project(camera), sx = (p.x + 1) / 2 * (W + 2 * over) - over, sy = (1 - p.y) / 2 * (H + 2 * over) - over;
         if (!best || (axis === 0 ? sx < best[0] : sy > best[1])) best = [sx, sy];
       }
-      const x = clamp(best[0] - (axis === 0 ? 17 : 0), 14, W - 14), y = clamp(best[1] + (axis === 0 ? 0 : 15), 14, H - 14);
+      const out = mode === 'pick' && !fingers() ? over : 0; // numbers follow the layers past the edges
+      const x = clamp(best[0] - (axis === 0 ? 17 : 0), 14 - out, W - 14 + out), y = clamp(best[1] + (axis === 0 ? 0 : 15), 14 - out, H - 14);
       b.hidden = mode === 'pick' && taken.some(([a, c]) => Math.hypot(a - x, c - y) < 26);
       if (b.hidden) continue;
       taken.push([x, y]);
@@ -423,6 +451,7 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
         dirty = true;
       }
     }
+    offset();
     if (easePulls(dt)) dirty = true;
     if (draw(v, now)) dirty = true;
     placeLabels();
@@ -538,14 +567,16 @@ export function createCube(host, { onLayer, onCell, onTap, layerLabel = String, 
   // The canvas reaches a little past its place on the page, so corners of a turning cube
   // are not cut off. W and H stay the size of the place itself.
   function fill() {
-    over = Math.round(Math.min(W, H) * .1);
+    edge = Math.round(Math.min(W, H) * .1);
+    over = turntable || fingers() ? edge : edge * 3; // room for the other layers beside a chosen one
     renderer.setSize(W + 2 * over, H + 2 * over);
     canvas.style.left = canvas.style.top = -over + 'px';
     camera.aspect = W / H;
-    camera.setViewOffset(W, H, -over, -over, W + 2 * over, H + 2 * over);
+    offset();
     trim();
   }
-  function trim() { canvas.style.clipPath = `inset(${mode === 'pick' && fingers() ? over : 0}px)`; }
+  function offset() { camera.setViewOffset(W, H, -over - v.px, -over - v.py, W + 2 * over, H + 2 * over); }
+  function trim() { canvas.style.clipPath = `inset(${mode !== 'pick' ? over - edge : fingers() ? over : 0}px)`; }
 
   const watcher = new ResizeObserver(() => {
     const w = host.clientWidth, h = host.clientHeight;
