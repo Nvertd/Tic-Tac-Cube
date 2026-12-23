@@ -1,0 +1,16 @@
+{
+  "name": "Tic Tac Cube",
+  "short_name": "Tic Tac Cube",
+  "description": "Online Tic Tac Cube for two friends, in 3D, made by Nvertd with Claude.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#36393f",
+  "theme_color": "#36393f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

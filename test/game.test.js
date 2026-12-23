@@ -7,6 +7,7 @@ import { levelOf, preset, TRAITS } from '../docs/traits.js';
 import { Room, cleanName } from '../docs/room.js';
 import { FIRST, SECOND, randomName } from '../docs/names.js';
 import { stamped } from '../stamp.js';
+import { t } from '../docs/strings.js';
 
 const rnd = n => Math.floor(Math.random() * n);
 
@@ -333,4 +334,11 @@ test('odd messages do no harm', () => {
 
 test('the page carries the tag of its current files', () => {
   assert.equal(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), stamped(), 'run npm run stamp');
+});
+
+test('every text the page asks for exists', () => {
+  const app = readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const keys = [...app.matchAll(/\bt\(([^)]*)/g)].flatMap(m => [...m[1].split(',')[0].replace(/^.*\?/, '').matchAll(/'(\w+)'/g)].map(x => x[1])).filter(k => !k.endsWith('_'));
+  assert.ok(keys.length > 60);
+  for (const k of keys) assert.notEqual(t(k), k, k);
 });

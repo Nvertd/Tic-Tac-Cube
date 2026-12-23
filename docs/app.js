@@ -64,6 +64,7 @@ const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', CROWN = '<path d="M
 const HOUSE = '<path d="M3.500 11.500 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/>';
 const HISTORY = '<path d="M3.500 12a8.500 8.500 0 1 0 2.800-6.300L3.500 8.200M3.500 3.500v4.700h4.700M12 7.500V12l3 2"/>';
 const ROBOT = '<path d="M12 8V4.500M9.500 13v1M14.500 13v1M2.500 12v3M21.500 12v3"/><rect x="5.500" y="8" width="13" height="11" rx="2.500"/>';
+const EXPAND = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', SHRINK = '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>';
 const DOWN = '<path d="M6 9.500l6 6 6-6"/>';
 const EXIT = '<path d="M14 4H6v16h8M11 12h10M17.5 8.5 21 12l-3.5 3.5"/>', BUG = '<path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3.5 13H8M16 13h4.5M4 19l4-2M20 19l-4-2"/>';
 // Words on wide screens, icons on phones.
@@ -94,6 +95,34 @@ function showpiece() {
   putCube(box, { turntable: true })?.update({ size: n, cells });
   cube?.spin(.012);
   return box;
+}
+
+// ---- Full screen -----------------------------------------------------------
+// iPhones can't show a page full screen. There, the way is to add it to the Home Screen,
+// where it opens without the browser's bars.
+const page = document.documentElement;
+const goFull = page.requestFullscreen ?? page.webkitRequestFullscreen, fullNow = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
+const canFull = !!goFull && !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+const isApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; // opened from the Home Screen
+function fullButton() {
+  if (isApp || (!canFull && !/iPhone|iPod/.test(navigator.userAgent))) return null;
+  const b = el('button.link.iconbtn.full', { type: 'button', onclick: async () => {
+    if (!canFull) return homeScreenTip();
+    try { await (fullNow() ? (document.exitFullscreen ?? document.webkitExitFullscreen).call(document) : goFull.call(page, { navigationUI: 'hide' })); } catch {}
+  } });
+  paintFull(b);
+  return b;
+}
+function paintFull(b) {
+  b.replaceChildren(icon(fullNow() ? SHRINK : EXPAND));
+  b.title = b.ariaLabel = t(fullNow() ? 'fullExit' : 'full');
+}
+for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, () => document.querySelectorAll('.full').forEach(paintFull));
+// A share sheet opened by the page itself doesn't offer the Home Screen, so this only says where to find it.
+// The app keeps its own name and seat, so it is best added between games.
+function homeScreenTip() {
+  dialog(el('h2', {}, t('full')), el('p', {}, t('homeScreen')), state && el('p.muted', {}, t('homeScreenRoom')),
+    close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 
 function themeButton() {
@@ -452,7 +481,7 @@ function home(error) {
     err.hidden = false;
   };
   const games = el('a.link.iconbtn', { href: GAMES_URL, title: t('allGames'), ariaLabel: t('allGames') }, icon(HOUSE));
-  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, themeButton()), 
+  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, fullButton(), themeButton()), 
     el('.corner.low', {}, el('button.link.iconbtn.changelog', { type: 'button', title: t('changeLog'), ariaLabel: t('changeLog'), onclick: changeLog }, icon(HISTORY))), el('div.homebox.split', {},
     el('.brand', {}, showpiece(), el('h1', {}, t('title')), credit(), el('p', {}, t('tagline'))),
     el('.setup', {}, profileFields(draft), err,
@@ -599,7 +628,7 @@ function lobby() {
   const exit = el('button.link.iconbtn', { type: 'button', title: t('leave'), ariaLabel: t('leave'), onclick: leave }, icon(EXIT));
   screen(el('.home.lobby', {}, el('.corner.left', {}, exit), el('.corner', {}, debugTools(),
     el('button.btn.howto', { type: 'button', onclick: howTo }, t('howTo')),
-    el('button.link.iconbtn', { type: 'button', title: t('connInfo'), ariaLabel: t('connInfo'), onclick: connInfo }, icon(SIGNAL)), themeButton()), el('div.homebox', {},
+    el('button.link.iconbtn', { type: 'button', title: t('connInfo'), ariaLabel: t('connInfo'), onclick: connInfo }, icon(SIGNAL)), fullButton(), themeButton()), el('div.homebox', {},
     el('.share', {},
       el('button.qrbtn', { type: 'button', title: t('copyLink'), ariaLabel: t('copyLink'), onclick: copyLink }, qr(), el('small.muted', {}, t('clickCopy'))),
       el('.coderow', {}, el('h1', {}, code), el('button.iconbtn', { type: 'button', title: t('copyCode'), ariaLabel: t('copyCode'), onclick: copyCode }, icon(COPY)))),
@@ -639,7 +668,7 @@ function buildTable(g) {
   T.views = el('.segment.views', { role: 'group', ariaLabel: t('view') }, ['cubeView', ...AXES].map((name, i) =>
     el('button', { type: 'button', onclick: () => (i ? look('split', i - 1) : look('cube')) }, icon(VIEW_ICONS[i]), t(name))));
   T.root = el('.game', {},
-    el('header.top', {}, debugTools(), tool(BOOK, t('rulesShort'), howTo), tool(GEAR, t('settings'), settings), themeButton()),
+    el('header.top', {}, debugTools(), tool(BOOK, t('rulesShort'), howTo), tool(GEAR, t('settings'), settings), fullButton(), themeButton()),
     el('.table', {}, T.people.map(P => P.root), T.status, el('.stage', {}, T.space, T.sheet), T.views));
   screen(T.root);
   T.cube = putCube(T.space, {
@@ -853,6 +882,9 @@ function render() {
 keyReady.then(() => {
   if (store.get('name' + mySlot)) Object.assign(me, { name: cleanName(store.get('name' + mySlot)), avatar: store.get('avatar' + mySlot) });
   if (!me.name) saveMe({ ...me, name: randomName() }); // kept until they change it
+  // An iPhone can save the page's address with a room code in it. Opening the app starts fresh; reloading keeps the room.
+  if (navigator.standalone && !sessionStorage.getItem('tic-tac-cube:open')) history.replaceState(null, '', location.pathname + location.search);
+  try { sessionStorage.setItem('tic-tac-cube:open', '1'); } catch {}
   const link = codeFromLink();
   if (link && store.get('room' + mySlot) === link) enter(link, false);
   else home();
