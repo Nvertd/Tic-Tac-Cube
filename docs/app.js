@@ -2,6 +2,7 @@ import { PLAYERS, SIZES, canSwap, cellAt, landing, linesOf, placeOf, spot } from
 import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { barShowing, keepBarShrunk } from './addressbar.js';
+import { quickTips } from './tips.js';
 import { LANGUAGES, language, setLanguage, t } from './strings.js';
 import { CHANGES } from './changes.js';
 import { randomName } from './names.js';
@@ -48,6 +49,8 @@ function nextToast() {
     setTimeout(() => { toasts.shift(); nextToast(); }, 500);
   }, TOAST_MS);
 }
+
+quickTips();
 
 // ---- Icons and marks -------------------------------------------------------
 const icon = path => {

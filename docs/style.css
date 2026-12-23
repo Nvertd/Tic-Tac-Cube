@@ -371,6 +371,10 @@ dialog dt { font-weight: 800; }
   .lobby .debugtag { padding: 0 4px; font-size: .875rem; }
 }
 
+/* ---- Labels on hover (tips.js) ---- */
+.quicktip { position: fixed; inset: auto; margin: 0; width: max-content; max-width: min(280px, calc(100vw - 16px)); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font-size: .875rem; font-weight: 600; line-height: 1.35; pointer-events: none; box-shadow: 0 6px 20px #0005; }
+.quicktip:popover-open { animation: fade .1s; }
+
 /* ---- Debug page ---- */
 .withicon { display: inline-flex; align-items: center; gap: 8px; }
 .loglist { display: grid; align-content: start; max-height: min(300px, 40dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
