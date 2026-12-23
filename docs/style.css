@@ -8,7 +8,7 @@
   --pick: #fbc02d; --on-pick: #202225; --turn: #c950e8; --focus: #8ea1ff; --accent: var(--focus);
   --x: #5cc0f5; --o: #ff9a6b;
   --ease: cubic-bezier(.3, .7, .2, 1);
-  font-family: "Red Hat Display", system-ui, sans-serif;
+  font-family: "Red Hat Display", var(--cjk, system-ui), system-ui, sans-serif;
   color: var(--ink); background: var(--bg); font-size: 16px; line-height: 1.45;
 }
 [data-theme="light"] {
@@ -21,6 +21,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; }
+:root:lang(zh-Hant) { --cjk: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei"; line-break: strict; }
 [hidden] { display: none !important; }
 body { min-height: 100dvh; -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
@@ -144,6 +145,11 @@ a.iconbtn { color: inherit; }
 .icon { display: grid; place-items: center; }
 .icon svg { width: 22px; height: 22px; }
 .iconbtn { min-width: 44px; display: grid; place-items: center; }
+.language { position: relative; }
+.menu { position: absolute; right: 0; top: 100%; z-index: 12; display: grid; min-width: 150px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1.5px var(--line), 0 14px 40px #0008; }
+.menu button { min-height: 44px; padding: 0 14px; border-radius: 8px; text-align: left; font-weight: 700; }
+.menu button:hover { background: var(--raise); }
+.menu button[aria-pressed="true"] { background: var(--line); }
 .log { max-height: 240px; overflow: auto; background: var(--bg); border-radius: 10px; padding: 12px; font: .8125rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .share { display: flex; align-items: center; gap: 20px; }
@@ -255,6 +261,7 @@ summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 .mark.fall { animation: fall .5s cubic-bezier(.5, 0, .9, .6); }
 @keyframes fall { from { transform: translateY(var(--from)); } 70% { transform: none; animation-timing-function: ease-out; } 84% { transform: translateY(-9%); animation-timing-function: ease-in; } }
 .status, .views, .person, .top { z-index: 1; } /* above the cube, which reaches past its place */
+.top { z-index: 2; } /* and the language list above those */
 .views { grid-area: views; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(100%, 460px); justify-self: center; }
 .views .icon svg { width: 20px; height: 20px; stroke-width: 2; }
 .status .take { min-height: 36px; margin-left: 10px; font-size: 1rem; box-shadow: inset 0 0 0 2px var(--pick); }
@@ -355,7 +362,14 @@ dialog dt { font-weight: 800; }
   .pbox .avatar { --s: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }
-@media (max-width: 345px) { .corner .iconbtn { min-width: 38px; } .corner { right: 8px; } .corner.left { left: 8px; } }
+/* Room for every icon at the top of the room page on small phones. */
+@media (max-width: 420px) {
+  .lobby .corner { right: 8px; }
+  .lobby .corner.left { right: auto; left: 8px; }
+  .lobby .corner:not(.left) .iconbtn { min-width: 34px; padding: 0; }
+  .lobby .howto { padding: 0 10px; margin-right: 2px; }
+  .lobby .debugtag { padding: 0 4px; font-size: .875rem; }
+}
 
 /* ---- iPhones: a tall page behind the game keeps the address bar shrunk (addressbar.js) ---- */
 .barstop { display: none; position: absolute; left: 0; width: 1px; height: 1px; scroll-snap-align: start; scroll-snap-stop: always; }

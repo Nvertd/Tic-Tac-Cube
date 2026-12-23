@@ -7,7 +7,8 @@ import { levelOf, preset, TRAITS } from '../docs/traits.js';
 import { Room, cleanName } from '../docs/room.js';
 import { FIRST, SECOND, randomName } from '../docs/names.js';
 import { stamped } from '../stamp.js';
-import { t } from '../docs/strings.js';
+import { LANGUAGES, matchLanguage, setLanguage, t } from '../docs/strings.js';
+import { CHANGES } from '../docs/changes.js';
 
 const rnd = n => Math.floor(Math.random() * n);
 
@@ -336,9 +337,24 @@ test('the page carries the tag of its current files', () => {
   assert.equal(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), stamped(), 'run npm run stamp');
 });
 
-test('every text the page asks for exists', () => {
+test('every text the page asks for exists, in every language', () => {
   const app = readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
-  const keys = [...app.matchAll(/\bt\(([^)]*)/g)].flatMap(m => [...m[1].split(',')[0].replace(/^.*\?/, '').matchAll(/'(\w+)'/g)].map(x => x[1])).filter(k => !k.endsWith('_'));
-  assert.ok(keys.length > 60);
-  for (const k of keys) assert.notEqual(t(k), k, k);
+  const asked = [...app.matchAll(/\bt\(([^)]*)/g)].flatMap(m => [...m[1].split(',')[0].replace(/^.*\?/, '').matchAll(/'(\w+)'/g)].map(x => x[1])).filter(k => !k.endsWith('_'));
+  assert.ok(asked.length > 60);
+  const text = readFileSync(new URL('../docs/strings.js', import.meta.url), 'utf8').split("'zh-Hant': {");
+  const keys = [...text[0].matchAll(/(?<=[{,\s])(\w+): (?=['[{])/g)].map(m => m[1]).filter(k => !['en', ...TRAITS.map(x => x.id)].includes(k) || k === 'swap');
+  const holes = s => (JSON.stringify(s).match(/\{\w+\}/g) ?? []).sort().join();
+  const shape = s => (typeof s === 'string' ? 1 : Object.entries(s).map(([k, v]) => [k, shape(v)]));
+  for (const k of new Set([...asked, ...keys.filter(k => k !== 'swap')])) {
+    setLanguage('en', false);
+    const en = t(k);
+    assert.notEqual(en, k, k);
+    setLanguage('zh-Hant', false);
+    if (!['title', 'most'].includes(k)) assert.notDeepEqual(t(k), en, k + ' is not translated');
+    assert.equal(holes(t(k)), holes(en), k);
+    assert.deepEqual(shape(t(k)), shape(en), k);
+  }
+  setLanguage('en', false);
+  for (const [date, title] of CHANGES) assert.deepEqual(Object.keys(title), Object.keys(LANGUAGES), date);
+  assert.deepEqual(['zh-TW', 'zh', 'en-GB', 'fr'].map(matchLanguage), ['zh-Hant', 'zh-Hant', 'en', null]);
 });

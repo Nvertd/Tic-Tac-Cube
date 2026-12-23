@@ -2,7 +2,7 @@ import { PLAYERS, SIZES, canSwap, cellAt, landing, linesOf, placeOf, spot } from
 import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
 import { barShowing, keepBarShrunk } from './addressbar.js';
-import { t } from './strings.js';
+import { LANGUAGES, language, setLanguage, t } from './strings.js';
 import { CHANGES } from './changes.js';
 import { randomName } from './names.js';
 import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
@@ -120,6 +120,39 @@ function paintFull(b) {
   b.title = b.ariaLabel = t(fullNow() ? 'fullExit' : 'full');
 }
 for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, () => document.querySelectorAll('.full').forEach(paintFull));
+const GLOBE = '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5.5 5.5 5.5 12.5 0 18M12 3c-5.5 5.5-5.5 12.5 0 18"/>';
+// Opens a short list of languages. Choosing one redraws the page in place.
+function languageButton() {
+  const box = el('.language');
+  const close = () => { box.querySelector('.menu')?.remove(); b.ariaExpanded = 'false'; removeEventListener('pointerdown', outside, true); removeEventListener('keydown', escape); };
+  const outside = e => { if (!box.contains(e.target)) close(); };
+  const escape = e => { if (e.key === 'Escape') { close(); b.focus(); } };
+  const b = el('button.link.iconbtn', { type: 'button', title: t('language'), ariaLabel: t('language'), ariaHasPopup: 'true', ariaExpanded: 'false', onclick: () => {
+    if (box.querySelector('.menu')) return close();
+    box.append(el('.menu', {}, Object.entries(LANGUAGES).map(([tag, name]) => el('button', { type: 'button', lang: tag, ariaPressed: String(tag === language()), onclick: () => {
+      close();
+      setLanguage(tag);
+      redrawAll();
+    } }, name))));
+    b.ariaExpanded = 'true';
+    addEventListener('pointerdown', outside, true);
+    addEventListener('keydown', escape);
+  } }, icon(GLOBE));
+  box.append(b);
+  return box;
+}
+// Builds the page again, with the game open at the same view as before.
+function redrawAll() {
+  if (!state) return home();
+  const was = table;
+  if (was) { was.closeTip?.(); clearTimeout(was.back); clearTimeout(was.timer); table = null; }
+  render();
+  if (!was || !table) return;
+  table.closeTip?.(); // it was asked when the game opened
+  if (was.hide) { table.hide = true; if (table.result) table.result.hidden = true; }
+  if (was.view) look(was.view, was.axis, was.layer);
+}
+
 function themeButton() {
   const root = document.documentElement;
   const b = el('button.link.iconbtn', { type: 'button', onclick: () => {
@@ -221,9 +254,9 @@ function howTo() {
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 function changeLog() {
-  const day = date => new Date(date + 'T12:00').toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = new Intl.DateTimeFormat(language(), { year: 'numeric', month: language() === 'en' ? 'short' : 'numeric', day: 'numeric', timeZone: 'UTC' });
   dialog(el('h2', {}, t('changeLog')),
-    el('ol.timeline', { tabIndex: 0, ariaLabel: t('changeLog') }, CHANGES.map(([date, title], i) => el('li', {}, el('time', { dateTime: date }, date === CHANGES[i - 1]?.[0] ? '' : day(date)), el('span', {}, title)))),
+    el('ol.timeline', { tabIndex: 0, ariaLabel: t('changeLog') }, CHANGES.map(([date, title], i) => el('li', {}, el('time', { dateTime: date }, date === CHANGES[i - 1]?.[0] ? '' : day.format(new Date(date))), el('span', {}, title[language()])))),
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
 }
 
@@ -477,7 +510,7 @@ function home(error) {
     err.hidden = false;
   };
   const games = el('a.link.iconbtn', { href: GAMES_URL, title: t('allGames'), ariaLabel: t('allGames') }, icon(HOUSE));
-  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, fullButton(), themeButton()), 
+  screen(el('.home', {}, el('.corner.left', {}, games), el('.corner', {}, fullButton(), languageButton(), themeButton()), 
     el('.corner.low', {}, el('button.link.iconbtn.changelog', { type: 'button', title: t('changeLog'), ariaLabel: t('changeLog'), onclick: changeLog }, icon(HISTORY))), el('div.homebox.split', {},
     el('.brand', {}, showpiece(), el('h1', {}, t('title')), credit(), el('p', {}, t('tagline'))),
     el('.setup', {}, profileFields(draft), err,
@@ -624,7 +657,7 @@ function lobby() {
   const exit = el('button.link.iconbtn', { type: 'button', title: t('leave'), ariaLabel: t('leave'), onclick: leave }, icon(EXIT));
   screen(el('.home.lobby', {}, el('.corner.left', {}, exit), el('.corner', {}, debugTools(),
     el('button.btn.howto', { type: 'button', onclick: howTo }, t('howTo')),
-    el('button.link.iconbtn', { type: 'button', title: t('settings'), ariaLabel: t('settings'), onclick: settings }, icon(GEAR)), fullButton(), themeButton()), el('div.homebox', {},
+    el('button.link.iconbtn', { type: 'button', title: t('settings'), ariaLabel: t('settings'), onclick: settings }, icon(GEAR)), fullButton(), languageButton(), themeButton()), el('div.homebox', {},
     el('.share', {},
       el('button.qrbtn', { type: 'button', title: t('copyLink'), ariaLabel: t('copyLink'), onclick: copyLink }, qr(), el('small.muted', {}, t('clickCopy'))),
       el('.coderow', {}, el('h1', {}, code), el('button.iconbtn', { type: 'button', title: t('copyCode'), ariaLabel: t('copyCode'), onclick: copyCode }, icon(COPY)))),
@@ -664,7 +697,7 @@ function buildTable(g) {
   T.views = el('.segment.views', { role: 'group', ariaLabel: t('view') }, ['cubeView', ...AXES].map((name, i) =>
     el('button', { type: 'button', onclick: () => (i ? look('split', i - 1) : look('cube')) }, icon(VIEW_ICONS[i]), t(name))));
   T.root = el('.game', {},
-    el('header.top', {}, debugTools(), tool(BOOK, t('rulesShort'), howTo), tool(GEAR, t('settings'), settings), fullButton(), themeButton()),
+    el('header.top', {}, debugTools(), tool(BOOK, t('rulesShort'), howTo), tool(GEAR, t('settings'), settings), fullButton(), languageButton(), themeButton()),
     el('.table', {}, T.people.map(P => P.root), T.status, el('.stage', {}, T.space, T.sheet), T.views));
   screen(T.root);
   if (barShowing()) T.closeTip = swipeTip();
