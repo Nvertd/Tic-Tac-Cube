@@ -2,6 +2,7 @@
 import { newGame, play, swap, spot, PLAYERS, SIZES } from './game.js';
 import { randomName } from './names.js';
 import { levelOf, preset, validTrait } from './traits.js';
+import { DebugLog } from './debuglog.js';
 
 export const NAME_MAX = 12;
 // English letters and digits only.
@@ -25,20 +26,24 @@ export class Room {
     this.level = data?.level ?? 3; // the last level chosen for a bot, 1 to 5
     this.traits = data?.traits ?? preset(this.level); // what the bot plays by
     this.debug = data?.debug ?? false;
-    this.lines = data?.lines ?? [];
-    this.began = data?.began ?? Date.now();
+    this.logs = new DebugLog(() => this.summary(), data?.logs);
   }
 
   toJSON() {
-    const { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug, lines, began } = this;
-    return { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug, lines, began };
+    const { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug } = this;
+    return { players, owner, game, nextId, nextNo, first, pick, setup, level, traits, debug, logs: this.logs.toJSON() };
   }
 
   // Debug mode only. Players appear as p1, p2... and never by name.
   log(text) {
-    if (!this.debug) return;
-    this.lines.push(`${((Date.now() - this.began) / 1000).toFixed(1)} ${text}`);
-    if (this.lines.length > 500) this.lines.shift();
+    if (this.debug) this.logs.add(text);
+  }
+  // The first line of every log entry. The board is one letter per place, layer 1 first.
+  summary() {
+    const g = this.game, who = this.players.map(p => p.id + (p.bot ? ' bot' : p.online ? '' : ' offline')).join(', ');
+    if (!g) return `here: ${who}; no game`;
+    const board = g.cells.map(c => (c === null ? '.' : 'XO'[c])).join('').match(new RegExp(`.{${g.size ** 2}}`, 'g')).join(' ');
+    return `here: ${who}; game ${g.no} ${g.phase}, size ${g.size}, gravity ${g.gravity ? 'on' : 'off'}, X=${g.seats[0]} O=${g.seats[1]}, turn ${g.seats[g.turn]}, board ${board}`;
   }
 
   // Returns an error code, or null when the player is in.
@@ -55,7 +60,7 @@ export class Room {
         this.players = this.players.filter(x => x !== away);
         this.log(away.id + ' replaced');
       }
-      p = { key, id: 'p' + this.nextId++ };
+      p = { key, id: 'p' + this.nextId++, online: true };
       if (msg.create) {
         this.owner = key;
         this.debug = msg.debug === true;
@@ -85,6 +90,14 @@ export class Room {
     this.push();
   }
 
+  // Left on purpose, which ends the log entry. Losing the connection or reloading doesn't.
+  left(p) {
+    p.online = false;
+    p.leftAt = Date.now();
+    this.log(p.id + ' left');
+    this.logs.end();
+  }
+
   // The owner while they are here, otherwise whoever is.
   get host() {
     return this.players.find(p => p.online && p.key === this.owner) ?? this.players.find(p => p.online && !p.bot);
@@ -105,6 +118,7 @@ export class Room {
       case 'play':
         if (!g || this.paused || msg.no !== g.no || !play(g, p.id, msg.cell)) return;
         this.log(`${p.id} plays ${spot(g.size, g.last)}${g.phase === 'over' ? g.line ? ', wins' : ', draw' : ''}`);
+        if (g.phase === 'over') this.logs.end();
         break;
       case 'swap':
         if (!g || this.paused || msg.no !== g.no || !swap(g, p.id)) return;
@@ -155,7 +169,8 @@ export class Room {
       case 'lobby':
         if (!isHost || !g) return;
         this.game = null;
-        this.log(p.id + ' back to room');
+        this.log(p.id + (g.phase === 'over' ? ' back to room' : ' ended the game'));
+        if (g.phase !== 'over') this.logs.end(); // a finished game has already ended its entry
         for (const x of this.players) if (x !== p && x.online && !x.bot) this.send(x.key, { t: 'notice', code: g.phase === 'over' ? 'back' : 'ended', name: p.name });
         break;
       case 'kick': {
@@ -165,13 +180,17 @@ export class Room {
         if (who.key === this.owner) this.owner = p.key; // removed for good, so the room changes hands
         this.send(who.key, { t: 'error', code: 'removed' });
         this.log('removed ' + who.id);
+        if (!who.bot && who.online) this.logs.end();
         break;
       }
+      case 'leave':
+        this.left(p);
+        break;
       case 'note': // device details and errors reported by a player's browser
         if (typeof msg.text === 'string') this.log(`${p.id} ${msg.text.replace(/\s+/g, ' ').slice(0, 180)}`);
         return;
       case 'log':
-        if (isHost && this.debug) this.send(key, { t: 'log', lines: this.lines });
+        if (isHost && this.debug) this.send(key, { t: 'log', entries: this.logs.entries });
         return;
       default:
         return;

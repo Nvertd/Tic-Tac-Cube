@@ -40,7 +40,7 @@ const STRINGS = {
     debug: 'Debug mode', debugWhat: 'What debug mode does', debugOn: 'Debug', getLog: 'Debug log',
     debugInfo: 'Records moves, connections, errors and each player\u2019s browser, without names. Nothing is sent until the host saves the log to GitHub, where it is public.',
     logIntro: 'Every move, connection and error in this room. It will be public once saved.',
-    logSave: 'Save to GitHub', logDownload: 'Download', logUpload: 'Open GitHub upload', logLong: 'This log is too long to hand over directly. Download it, then drop the file on the GitHub upload page.',
+    logAll: 'All', logLatest: 'Latest: {name}', logSave: 'Save to GitHub', logDownload: 'Download', logUpload: 'Open GitHub upload', logLong: 'This log is too long to hand over directly. Download it, then drop the file on the GitHub upload page.',
     err_missing: 'There is no open room with that code. Check it with your host.', err_playing: 'That room is in the middle of a game. Ask the host to return to the room, then join.', err_full: 'That room already has 2 players.',
     err_removed: 'The host removed you from the room.', err_bad: 'Could not join. Reload and try again.', err_picture: 'That file could not be read as a picture. Try a JPG or PNG.', err_code: 'Room codes have 5 letters or numbers.',
     rules: [
@@ -90,7 +90,7 @@ const STRINGS = {
     debug: '除錯模式', debugWhat: '除錯模式的用途', debugOn: '除錯中', getLog: '除錯紀錄',
     debugInfo: '記錄每一步棋、連線、錯誤和每位玩家的瀏覽器資訊，不含名字。在房主把紀錄存到 GitHub 之前，不會送出任何內容；存上去之後任何人都看得到。',
     logIntro: '這個房間的每一步棋、連線和錯誤。儲存後會公開。',
-    logSave: '存到 GitHub', logDownload: '下載', logUpload: '開啟 GitHub 上傳頁', logLong: '這份紀錄太長，無法直接帶過去。請先下載，再把檔案拖到 GitHub 上傳頁。',
+    logAll: '全選', logLatest: '最新：{name}', logSave: '存到 GitHub', logDownload: '下載', logUpload: '開啟 GitHub 上傳頁', logLong: '這份紀錄太長，無法直接帶過去。請先下載，再把檔案拖到 GitHub 上傳頁。',
     err_missing: '找不到這個代碼的房間，請向房主確認。', err_playing: '這個房間正在遊戲中。請房主先回到房間，你再加入。', err_full: '這個房間已經有 2 位玩家。',
     err_removed: '房主把你移出了房間。', err_bad: '無法加入，請重新整理再試一次。', err_picture: '無法讀取這個圖片檔，請改用 JPG 或 PNG。', err_code: '房間代碼是 5 個英文字母或數字。',
     rules: [

@@ -8,6 +8,7 @@ import { randomName } from './names.js';
 import { GAMES_URL, LOG_BRANCH, REPORT_REPO } from './config.js';
 import { cleanName, NAME_MAX } from './room.js';
 import { levelOf, preset, TRAITS } from './traits.js';
+import { entryName, githubLink, logFile } from './debuglog.js';
 import qrcode from './vendor/qrcode.js';
 
 const BUILD = document.querySelector('meta[name=build]')?.content || 'unknown'; // changes with every update
@@ -363,7 +364,7 @@ function onMessage(msg) {
     return quit(t('err_' + msg.code));
   }
   if (msg.t === 'notice') return toast(t('notice_' + msg.code, { name: msg.name }));
-  if (msg.t === 'log') return showLog(msg.lines);
+  if (msg.t === 'log') return showLogs(msg.entries);
   if (msg.t === 'avatars') avatars = msg.avatars;
   if (msg.t === 'state') {
     if (!state) { history.replaceState(null, '', '#' + code); store.set('room' + mySlot, code); store.set('last' + mySlot, code); if (msg.debug) net.send({ t: 'note', text: device() }); }
@@ -380,6 +381,7 @@ function quit(error) {
   if (state) {
     store.set('lastAt' + mySlot, Date.now());
     if (alone()) store.set('last' + mySlot, ''); // nobody is left to go back to
+    if (!error) net?.send({ t: 'leave' }); // so the room knows it wasn't a lost connection
   }
   net?.close();
   net = state = table = null;
@@ -442,18 +444,35 @@ function debugSetting() {
   box.setAttribute('role', 'switch');
   return el('.setting', {}, el('.settingrow', {}, el('label', {}, box, el('span', {}, t('debug'))), more), info);
 }
-function showLog(lines) {
-  const file = `${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}-${code}.txt`;
-  const text = [`Tic Tac Cube debug log`, `room ${code}, saved ${new Date().toISOString()}`, '', ...lines, '', 'connections', ...trace.lines, ''].join('\n');
-  const base = `https://github.com/${REPORT_REPO}`;
-  const direct = `${base}/new/${LOG_BRANCH}?filename=${encodeURIComponent('logs/' + file)}&value=${encodeURIComponent(text)}`;
-  const fits = direct.length < 7500; // GitHub refuses longer addresses
-  const link = (cls, href, label, more) => { const a = el('a.btn' + cls, { href, target: '_blank', rel: 'noopener', ...more }, label); return a; };
-  dialog(el('h2', {}, t('getLog')), el('p', {}, t('logIntro')), el('pre.log', { tabIndex: 0 }, text), !fits && el('p', {}, t('logLong')),
-    close => el('.row', {},
-      link('.primary', fits ? direct : `${base}/upload/${LOG_BRANCH}/logs`, t(fits ? 'logSave' : 'logUpload')),
-      link('', URL.createObjectURL(new Blob([text], { type: 'text/plain' })), t('logDownload'), { download: file, target: '' }),
-      el('button.btn', { onclick: close }, t('close'))));
+// The debug page: every entry, newest first. Those chosen are saved or downloaded as one file.
+function showLogs(entries) {
+  if (!entries?.length) return;
+  const list = entries.toReversed(), chosen = new Set([list[0]]);
+  const boxes = list.map(e => el('input', { type: 'checkbox', checked: chosen.has(e), onchange: ev => { if (ev.target.checked) chosen.add(e); else chosen.delete(e); paint(); } }));
+  const all = el('input', { type: 'checkbox', onchange: () => { list.forEach((e, i) => { boxes[i].checked = all.checked; if (all.checked) chosen.add(e); else chosen.delete(e); }); paint(); } });
+  const save = el('a.btn.primary', { target: '_blank', rel: 'noopener' }), get = el('a.btn', {}, t('logDownload')), long = el('p.muted', { hidden: true }, t('logLong'));
+  const paint = () => {
+    const picked = list.filter(e => chosen.has(e));
+    all.checked = picked.length === list.length;
+    all.indeterminate = picked.length > 0 && !all.checked;
+    URL.revokeObjectURL(get.href);
+    for (const a of [save, get]) { a.removeAttribute('href'); a.ariaDisabled = String(!picked.length); }
+    long.hidden = true;
+    save.textContent = t('logSave');
+    if (!picked.length) return;
+    const file = logFile(picked, { title: 'Tic Tac Cube', code, backend: 'cloudflare', build: BUILD, connections: trace.lines });
+    const github = githubLink(file, REPORT_REPO, LOG_BRANCH);
+    save.href = github.href;
+    save.textContent = t(github.fits ? 'logSave' : 'logUpload');
+    long.hidden = github.fits;
+    get.href = URL.createObjectURL(new Blob([file.text], { type: 'text/plain' }));
+    get.download = file.name;
+  };
+  paint();
+  dialog(el('h2', {}, t('getLog')), el('p.muted', {}, t('logIntro')),
+    el('.logs', {}, el('.logpick', {}, list.length > 1 && el('label.all', {}, all, t('logAll')), el('.loglist', {}, list.map((e, i) => el('label', {}, boxes[i], entryName(e))))),
+      el('.logview', {}, el('small.muted', {}, t('logLatest', { name: entryName(list[0]) })), el('pre.log', { tabIndex: 0 }, list[0].lines.join('\n')))),
+    long, close => el('.row', {}, save, get, el('button.btn', { onclick: close }, t('close')))).classList.add('debugpage');
 }
 const debugTools = () => !state.debug ? null : state.you === state.host
   ? tool(BUG, t('getLog'), () => net.send({ t: 'log' }), '.debugtag')
@@ -929,7 +948,8 @@ function result(T, animated) {
     title, g.winner === null && el('p.muted', {}, t(g.cells.includes(null) ? 'drawDead' : 'drawFull')),
     g.winner === null ? [shot, el('.others', {}, person(0), person(1))]
       : [el('.winrow', {}, person(g.winner, '.big'), shot), el('.others', {}, person(1 - g.winner))],
-    host ? el('.row', {}, el('button.btn.primary', { disabled: !both, onclick: () => net.send({ t: 'start' }) }, t('again')), el('button.btn', { onclick: () => net.send({ t: 'lobby' }) }, t('backToRoom')))
+    host ? el('.row', {}, el('button.btn.primary', { disabled: !both, onclick: () => net.send({ t: 'start' }) }, t('again')), el('button.btn', { onclick: () => net.send({ t: 'lobby' }) }, t('backToRoom')),
+        state.debug && el('button.btn.withicon', { onclick: () => net.send({ t: 'log' }) }, icon(BUG), t('getLog')))
       : el('p.muted', {}, t('waitAgain')),
     el('.row', {}, el('button.link', { onclick: () => { T.hide = true; T.result.hidden = true; } }, t('seeBoard')), !host && el('button.link', { onclick: leave }, t('leave')))));
   T.root.append(T.result);

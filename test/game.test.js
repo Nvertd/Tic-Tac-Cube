@@ -183,6 +183,36 @@ test('room: pause, rejoin, restart, host handover and rematches', () => {
   assert.equal(room.join(K(3), {}), null);
 });
 
+test('debug log: a new entry after a game ends or a player leaves, not after a reload', () => {
+  const T = table(), { room } = T, entries = () => room.logs.entries, last = i => entries()[i].lines.at(-1);
+  room.join(K(1), { create: true, name: 'Ann', debug: true });
+  room.join(K(2), { name: 'Bob' });
+  room.message(K(1), { t: 'start' });
+  room.offline(K(2)); // a reload
+  room.join(K(2), { name: 'Bob' });
+  finish(room);
+  assert.equal(entries().length, 1, 'the finished game stays the newest until something happens');
+  assert.match(last(0), /plays .*(wins|draw)$/);
+  room.message(K(1), { t: 'start' });
+  assert.equal(entries().length, 2);
+  assert.match(entries()[1].lines[0], /^0\.0 here: p1, p2; game 2 play/);
+  room.message(K(2), { t: 'leave' });
+  assert.equal(T.last(K(1)).players[1].online, false);
+  room.offline(K(2)); // the connection closes right after
+  assert.match(last(1), /p2 left$/);
+  room.join(K(2), { name: 'Bob' });
+  assert.match(entries()[2].lines[0], /game 2 play/);
+  room.message(K(1), { t: 'lobby' });
+  assert.match(last(2), /p1 ended the game$/);
+  room.message(K(1), { t: 'kick', id: 'p2' });
+  assert.equal(entries().length, 4);
+  room.message(K(1), { t: 'log' });
+  const sent = T.got[K(1)].at(-1);
+  assert.equal(sent.entries.length, 4);
+  assert.ok(!/Ann|Bob|key/.test(JSON.stringify(sent)), 'no names or keys');
+  assert.deepEqual(new Room({ send() {}, save() {} }, T.saved).logs.toJSON(), room.logs.toJSON());
+});
+
 test('room: the host chooses who goes first', () => {
   const T = table(), { room } = T;
   room.join(K(1), { create: true });
@@ -238,7 +268,7 @@ test('room: debug log records moves without names, for the host only', () => {
   room.message(K(2), { t: 'log' });
   assert.ok(!T.got[K(2)].some(m => m.t === 'log'));
   room.message(K(1), { t: 'log' });
-  const log = T.got[K(1)].at(-1).lines.join('\n');
+  const log = T.got[K(1)].at(-1).entries.flatMap(e => e.lines).join('\n');
   assert.match(log, /p1 plays 1-4-4/);
   assert.match(log, /p2 takes over/);
   assert.doesNotMatch(log, /Ann|Bob|key/);

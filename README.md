@@ -38,6 +38,7 @@ Open the address it prints in two tabs. Each tab is a separate player.
 | `docs/strings.js` | All text |
 | `docs/changes.js` | The change log on the home page |
 | `docs/addressbar.js` | Keeps the address bar shrunk on iPhones |
+| `docs/debuglog.js` | Debug mode's log, one entry per game |
 | `docs/names.js` | Random player names |
 | `worker/index.js` | Cloudflare wrapper around `room.js` |
 
