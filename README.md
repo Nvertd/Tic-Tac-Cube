@@ -36,7 +36,7 @@ Open the address it prints in two tabs. Each tab is a separate player.
 | `docs/net.js` | Connection to the game server |
 | `docs/app.js`, `docs/style.css` | Interface |
 | `docs/strings.js` | All text |
-| `docs/changes.js` | The change log on the home page |
+| `docs/changes.js` | The change log behind the icon beside the build number: add what players would notice, with build `'new'` |
 | `docs/addressbar.js` | Keeps the address bar shrunk on iPhones |
 | `docs/tips.js` | Quick labels on hover |
 | `docs/debuglog.js` | Debug mode's log, one entry per game |

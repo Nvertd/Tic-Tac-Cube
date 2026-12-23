@@ -385,6 +385,14 @@ test('every text the page asks for exists, in every language', () => {
     assert.deepEqual(shape(t(k)), shape(en), k);
   }
   setLanguage('en', false);
-  for (const [date, title] of CHANGES) assert.deepEqual(Object.keys(title), Object.keys(LANGUAGES), date);
   assert.deepEqual(['zh-TW', 'zh', 'en-GB', 'fr'].map(matchLanguage), ['zh-Hant', 'zh-Hant', 'en', null]);
+});
+
+test('change log: newest first, complete in every language, with builds', () => {
+  const dates = CHANGES.map(c => c.date);
+  assert.deepEqual(dates, [...new Set(dates)].sort().reverse());
+  for (const x of CHANGES.flatMap(c => c.items)) {
+    for (const tag of Object.keys(LANGUAGES)) assert.ok(x[tag], x.en + ' ' + tag);
+    assert.match(x.build, /^[0-9a-f]{7}$/, x.en + ': run `npm run stamp`');
+  }
 });
