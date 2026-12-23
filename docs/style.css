@@ -356,3 +356,30 @@ dialog dt { font-weight: 800; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }
 @media (max-width: 345px) { .corner .iconbtn { min-width: 38px; } .corner { right: 8px; } .corner.left { left: 8px; } }
+
+/* ---- iPhones: a tall page behind the game keeps the address bar shrunk (addressbar.js) ---- */
+.barstop { display: none; position: absolute; left: 0; width: 1px; height: 1px; scroll-snap-align: start; scroll-snap-stop: always; }
+.barroom { overscroll-behavior: none; scroll-snap-type: y mandatory; scrollbar-width: none; }
+.barroom .barstop { display: block; }
+.barroom body { height: calc(100vh + 1600px); }
+.barroom .game { position: fixed; inset: 0 0 auto; height: 100dvh; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+/* Safari takes taps near the bottom for itself while its bar is shrunk, and brings the bar back.
+   Its 44px is not the whole story: buttons 60 to 96px up still did that on an iPhone (iOS 27).
+   Not in Safari's Compact layout, where addressbar.js leaves this out. */
+.barstrip { --strip: 96px; }
+.barstrip .game { padding-bottom: var(--strip); }
+.barstrip .table { --tall: min(100dvh - 312px - var(--strip), 100vw + 60px); }
+.barstrip dialog { max-height: calc(100dvh - 2 * var(--strip)); }
+.barstrip .veil { padding-bottom: var(--strip); }
+/* Asks for the swipe that shrinks the bar. */
+.swipetip { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: fade .3s; transition: opacity .15s; user-select: none; -webkit-user-select: none; }
+.swipetip.gone { opacity: 0; }
+.swipebox { position: relative; display: grid; justify-items: center; gap: 4px; width: min(280px, 100%); padding: 24px 24px 28px; border-radius: 18px; background: var(--surface); text-align: center; box-shadow: 0 18px 60px #0009; animation: rise .35s var(--ease); }
+.swipehand svg { display: block; width: 168px; height: 210px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.swipehand .trail, .swipehand .tipend { stroke: var(--accent); stroke-width: 5; }
+.swipehand .trail { stroke-dasharray: 1; animation: trail 1.3s var(--ease) infinite; }
+.swipehand .tipend { animation: tipend 1.3s var(--ease) infinite; }
+.swipehand .hand { fill: var(--surface); stroke: var(--ink); stroke-width: 4; animation: swipe 1.3s var(--ease) infinite; }
+@keyframes swipe { 0% { transform: translateY(10px); opacity: 0; } 15% { transform: translateY(10px); opacity: 1; } 65%, 80% { transform: translateY(-30px); opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
+@keyframes trail { 0%, 15% { stroke-dashoffset: 1; opacity: 1; } 65%, 80% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes tipend { 0%, 45% { opacity: 0; } 65%, 80% { opacity: 1; } 100% { opacity: 0; } }

@@ -1,6 +1,7 @@
 import { PLAYERS, SIZES, canSwap, cellAt, landing, linesOf, placeOf, spot } from './game.js';
 import { cellOn, createCube, DROP_MS } from './cube.js';
 import { connect, playersHere, trace, VERSION } from './net.js';
+import { barShowing, keepBarShrunk } from './addressbar.js';
 import { t } from './strings.js';
 import { CHANGES } from './changes.js';
 import { randomName } from './names.js';
@@ -64,6 +65,8 @@ const PEN = '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z"/>', CROWN = '<path d="M
 const HOUSE = '<path d="M3.500 11.500 12 4l8.500 7.500M6 9.500V20h12V9.500M10 20v-5.500h4V20"/>';
 const HISTORY = '<path d="M3.500 12a8.500 8.500 0 1 0 2.800-6.300L3.500 8.200M3.500 3.500v4.700h4.700M12 7.500V12l3 2"/>';
 const ROBOT = '<path d="M12 8V4.500M9.500 13v1M14.500 13v1M2.500 12v3M21.500 12v3"/><rect x="5.500" y="8" width="13" height="11" rx="2.500"/>';
+// A hand that swipes up, leaving a trail.
+const SWIPE = '<svg viewBox="0 0 96 120"><path class="trail" pathLength="1" d="M42 92V22"/><path class="tipend" d="M30 32 42 20l12 12"/><g class="hand"><path d="M36 78V50a6 6 0 0 1 12 0v18l17 4.500a8 8 0 0 1 5.800 9.300L67.500 97a10 10 0 0 1-9.800 8H45a12 12 0 0 1-9.600-4.800L24.500 86a5.500 5.500 0 0 1 8.200-7.300z"/></g></svg>';
 const EXPAND = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', SHRINK = '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>';
 const DOWN = '<path d="M6 9.500l6 6 6-6"/>';
 const EXIT = '<path d="M14 4H6v16h8M11 12h10M17.5 8.5 21 12l-3.5 3.5"/>', BUG = '<path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM4 8l4 2M20 8l-4 2M3.5 13H8M16 13h4.5M4 19l4-2M20 19l-4-2"/>';
@@ -98,16 +101,15 @@ function showpiece() {
 }
 
 // ---- Full screen -----------------------------------------------------------
-// iPhones can't show a page full screen. There, the way is to add it to the Home Screen,
-// where it opens without the browser's bars.
+// iPhones can't show a page full screen; there, swipeTip helps instead. Opened from the Home
+// Screen there are no browser bars, so no button either.
 const page = document.documentElement;
 const goFull = page.requestFullscreen ?? page.webkitRequestFullscreen, fullNow = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
-const canFull = !!goFull && !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+const canFull = !!goFull && !/iPhone|iPod/.test(navigator.userAgent) && !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
 const isApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; // opened from the Home Screen
 function fullButton() {
-  if (isApp || (!canFull && !/iPhone|iPod/.test(navigator.userAgent))) return null;
+  if (isApp || !canFull) return null;
   const b = el('button.link.iconbtn.full', { type: 'button', onclick: async () => {
-    if (!canFull) return homeScreenTip();
     try { await (fullNow() ? (document.exitFullscreen ?? document.webkitExitFullscreen).call(document) : goFull.call(page, { navigationUI: 'hide' })); } catch {}
   } });
   paintFull(b);
@@ -118,13 +120,6 @@ function paintFull(b) {
   b.title = b.ariaLabel = t(fullNow() ? 'fullExit' : 'full');
 }
 for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, () => document.querySelectorAll('.full').forEach(paintFull));
-// A share sheet opened by the page itself doesn't offer the Home Screen, so this only says where to find it.
-// The app keeps its own name and seat, so it is best added between games.
-function homeScreenTip() {
-  dialog(el('h2', {}, t('full')), el('p', {}, t('homeScreen')), state && el('p.muted', {}, t('homeScreenRoom')),
-    close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
-}
-
 function themeButton() {
   const root = document.documentElement;
   const b = el('button.link.iconbtn', { type: 'button', onclick: () => {
@@ -363,13 +358,14 @@ function quit(error) {
 }
 // Everything about this game in one place. Ending and leaving still ask first.
 // It closes by itself when the border has drained.
-const SETTINGS_MS = 2500;
+const SETTINGS_MS = 3250;
 function settings() {
   const option = (path, label, run) => close => el('button.btn.option', { type: 'button', onclick: () => { close(); run(); } }, icon(path), label);
   const d = dialog(el('h2', {}, t('settings')), close => el('.options', {},
     option(SIGNAL, t('connInfo'), connInfo)(close),
     state.you === state.host && state.game?.phase === 'play' && option(STOP, t('endGame'), endGame)(close),
-    option(EXIT, t('leave'), leave)(close)),
+    option(EXIT, t('leave'), leave)(close),
+    el('small.muted.build', {}, `build ${BUILD}`)),
     close => el('.row', {}, el('button.btn.primary', { onclick: close }, t('close'))));
   const ring = el('span.countdown', { ariaHidden: 'true' });
   ring.innerHTML = '<svg><rect pathLength="1"/></svg>';
@@ -443,7 +439,7 @@ function qr() {
   return box;
 }
 
-const screen = node => { table = null; if (cube && !node.contains(cube.host)) { cube.destroy(); cube = null; } $app.replaceChildren(node); };
+const screen = node => { table?.closeTip?.(); table = null; if (cube && !node.contains(cube.host)) { cube.destroy(); cube = null; } $app.replaceChildren(node); keepBarShrunk(node.matches('.game')); };
 
 // ---- Home ------------------------------------------------------------------
 // Takes the button away once its time is up or everyone has left the room.
@@ -628,7 +624,7 @@ function lobby() {
   const exit = el('button.link.iconbtn', { type: 'button', title: t('leave'), ariaLabel: t('leave'), onclick: leave }, icon(EXIT));
   screen(el('.home.lobby', {}, el('.corner.left', {}, exit), el('.corner', {}, debugTools(),
     el('button.btn.howto', { type: 'button', onclick: howTo }, t('howTo')),
-    el('button.link.iconbtn', { type: 'button', title: t('connInfo'), ariaLabel: t('connInfo'), onclick: connInfo }, icon(SIGNAL)), fullButton(), themeButton()), el('div.homebox', {},
+    el('button.link.iconbtn', { type: 'button', title: t('settings'), ariaLabel: t('settings'), onclick: settings }, icon(GEAR)), fullButton(), themeButton()), el('div.homebox', {},
     el('.share', {},
       el('button.qrbtn', { type: 'button', title: t('copyLink'), ariaLabel: t('copyLink'), onclick: copyLink }, qr(), el('small.muted', {}, t('clickCopy'))),
       el('.coderow', {}, el('h1', {}, code), el('button.iconbtn', { type: 'button', title: t('copyCode'), ariaLabel: t('copyCode'), onclick: copyCode }, icon(COPY)))),
@@ -671,6 +667,7 @@ function buildTable(g) {
     el('header.top', {}, debugTools(), tool(BOOK, t('rulesShort'), howTo), tool(GEAR, t('settings'), settings), fullButton(), themeButton()),
     el('.table', {}, T.people.map(P => P.root), T.status, el('.stage', {}, T.space, T.sheet), T.views));
   screen(T.root);
+  if (barShowing()) T.closeTip = swipeTip();
   T.cube = putCube(T.space, {
     onLayer: k => (k === null ? look('split') : look('layer', T.axis, k)), onCell: choose, onTap: () => look('split', T.axis),
     layerLabel: (a, k) => t('layerName', { view: t(AXES[a]), k: k + 1 }),
@@ -776,6 +773,39 @@ function drawStatus() {
     : [t('turnOf', { name: them }), swapping && small(t('swapThey'))].filter(Boolean)));
 }
 
+// On iPhones only a finger can shrink the address bar. This asks for that swipe when the game opens
+// with the bar showing. The swipe goes through to the page, and the window leaves as it starts.
+const SWIPE_MS = 4000, SWIPED = 10; // ms, px
+function swipeTip() {
+  const ring = el('span.countdown', { ariaHidden: 'true' }), hand = el('.swipehand', { ariaHidden: 'true' });
+  ring.innerHTML = '<svg><rect pathLength="1"/></svg>';
+  ring.style.setProperty('--ms', SWIPE_MS + 'ms');
+  hand.innerHTML = SWIPE;
+  const tip = el('.swipetip', { role: 'status' }, el('.swipebox', {}, hand, el('h2', {}, t('swipeUp')), el('p.muted', {}, t('swipeWhy')), ring));
+  const listening = new AbortController(), { signal } = listening, top = scrollY;
+  let touching = false, startY = 0;
+  const leave = () => { tip.style.pointerEvents = 'none'; setTimeout(() => tip.remove(), 200); };
+  const close = () => {
+    if (signal.aborted) return;
+    listening.abort();
+    clearTimeout(timer);
+    tip.classList.add('gone');
+    // It must stay under the finger until that lifts. Otherwise the page never hears that it did,
+    // and the swipe can land on the cube below instead of the page.
+    if (!touching) leave();
+  };
+  const timer = setTimeout(close, SWIPE_MS);
+  tip.addEventListener('touchstart', e => { touching = true; startY = e.touches[0].clientY; }, { passive: true });
+  tip.addEventListener('touchmove', e => { if (startY - e.touches[0].clientY > SWIPED) close(); }, { passive: true });
+  for (const type of ['touchend', 'touchcancel']) tip.addEventListener(type, e => {
+    touching = e.touches.length > 0;
+    if (signal.aborted && !touching) leave();
+  }, { passive: true });
+  addEventListener('scroll', () => { if (scrollY - top > SWIPED) close(); }, { signal, passive: true });
+  addEventListener('resize', () => { if (!barShowing()) close(); }, { signal });
+  document.body.append(tip);
+  return close;
+}
 function drawTable() {
   const g = state.game;
   if (table?.no !== g.no) table = buildTable(g);

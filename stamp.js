@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('./docs/', import.meta.url);
-const modules = ['game.js', 'cube.js', 'bot.js', 'traits.js', 'net.js', 'strings.js', 'changes.js', 'names.js', 'config.js', 'room.js', 'vendor/qrcode.js', 'vendor/three.js'];
+const modules = ['game.js', 'cube.js', 'bot.js', 'traits.js', 'net.js', 'addressbar.js', 'strings.js', 'changes.js', 'names.js', 'config.js', 'room.js', 'vendor/qrcode.js', 'vendor/three.js'];
 const files = ['app.js', 'style.css', ...modules];
 
 export function stamped() {
