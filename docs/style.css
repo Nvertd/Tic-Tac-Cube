@@ -326,13 +326,14 @@ dialog dt { font-weight: 800; }
 @media (max-height: 780px) { .home.lobby { padding-bottom: 14px; } .lobby .homebox { gap: 12px; } }
 @media (max-width: 860px) and (max-aspect-ratio: 1/1) {
   .top { padding: 4px 8px; gap: 0; }
-  .showpiece { height: 136px; width: 170px; margin: -14px 0 10px; justify-self: center; } /* clear of the house icon */
-  .home { padding: 20px; }
+  .showpiece { height: 122px; width: 170px; margin: 0 0 8px; justify-self: center; }
+  .home { padding: 54px 20px 8px; } /* the cube stays below the top buttons */
   .lobby { padding-top: 60px; }
   .lobby .homebox { gap: 12px; }
-  .split, .split .setup { gap: 18px; }
+  .split, .split .setup { gap: 16px; }
   .split .brand { gap: 6px; }
   .split .actions { gap: 8px; }
+  .split .build { margin: -8px 0; }
   .tool .word { display: none; }
   .tool .icon { display: grid; }
   .tool, .top .iconbtn { min-width: 40px; display: grid; place-items: center; }
