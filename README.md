@@ -16,7 +16,7 @@ Play at https://nvertd.github.io/Tic-Tac-Cube/
 
 - 2 players, or one player and a bot.
 - Turn the cube freely, separate it into layers from any of three directions, pick a layer and play.
-- In English and Traditional Chinese.
+- In English, Traditional Chinese and Japanese.
 - Rooms open by link, QR code or a 5-character code. There are no accounts. Whoever drops out returns to
   the same seat from the same browser, and play waits for them.
 - Works on phones and computers, in dark or light mode.
@@ -25,13 +25,13 @@ Play at https://nvertd.github.io/Tic-Tac-Cube/
 
 Started on 22 December 2026 as a 3D follow-up to Super Tic Tac Toe. An early flat drawing of the picked layer
 made way for playing inside the 3D view. Bots came next, then Traditional Chinese and layers that move apart
-near the mouse.
+near the mouse. Japanese followed on 27 December.
 
 The icon beside the build number in the game opens the full change log.
 
 ## Next
 
-- **Planned:** Japanese, as in Trip-O.
+Nothing is planned right now. Changes come from playing it.
 
 ## Hosting
 

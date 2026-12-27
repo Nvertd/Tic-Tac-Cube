@@ -102,12 +102,62 @@ const STRINGS = {
       ['訣竅', '同時做出兩個威脅，對手只擋得住一個。'],
     ],
   },
+  ja: {
+    title: 'Tic Tac Cube', tagline: '立体になった三目並べ。', madeBy: '制作：{maker} with {claude}',
+    toLight: 'ライトモードに切り替え', toDark: 'ダークモードに切り替え', language: '言語',
+    yourName: '名前', namePlaceholder: '名前', nameRule: '半角英数字のみ、{n}文字まで', randomName: 'ランダムな名前', changePicture: '画像を変更', removePicture: '画像を削除',
+    allGames: 'ゲーム一覧', createRoom: 'ルームを作る', roomCode: 'ルームコード', join: '参加', joinRoom: 'ルーム {code} に参加', backTo: 'ルーム {code} に戻る',
+    howTo: '遊び方', changeLog: '更新履歴', full: '全画面', fullExit: '全画面を終了', swipeUp: '上にスワイプ', swipeWhy: 'アドレスバーを隠します', rulesShort: 'ルール', settings: '設定', save: '保存', cancel: 'キャンセル', close: '閉じる', profile: 'プロフィール', editProfile: 'プロフィールを編集',
+    copyLink: '招待リンクをコピー', clickCopy: 'クリックでコピー', copyCode: 'ルームコードをコピー', codeCopied: 'ルームコードをコピーしました', copied: 'リンクをコピーしました', qrLabel: 'ルーム {code} の招待リンクの QR コード',
+    goesFirst: '先攻', random: 'ランダム', host: 'ホスト', offline: 'オフライン', openSeat: '空席', removePlayer: '{name} を外す',
+    start: 'ゲーム開始', needPlayers: '友だちを招待するか、ボットを追加してください。', needWait: '友だちを招待すると始められます。', addBot: 'ボットを追加', bot: 'ボット', botLevel: 'ボットの強さ', custom: 'カスタム',
+    advanced: '詳細設定', traitsWhat: '各項目の説明', most: '最大', none: 'なし',
+    traits: {
+      straight: ['直線', '縦、横、上下にまっすぐ並ぶ列に気づく頻度。'],
+      diagonal: ['斜め', '斜めの列に気づく頻度。特に、複数の層を通る列。'],
+      alert: ['注意力', 'あと1つで完成する列に気づく頻度。'],
+      ahead: ['先読み', '何手先まで考えるか。'],
+      attack: ['連続攻撃', '連続した攻めを何手まで計画し、見抜けるか。'],
+      precise: ['正確さ', '見つけた最善の手をどれだけ守るか。低いほど、少し弱い手も選びます。'],
+      swap: ['もらう判断', '最初のコマの良し悪しと、もらうべきかを見極める力。'],
+      style: ['スタイル', '攻めと守りのどちらに寄るか。寄り方はボットごとに変わります。'],
+    }, waitHost: '{name} がゲームを始めるのを待っています。',
+    yourTurn: 'あなたの番です', turnOf: '{name} の番です', swapAsk: 'コマを置くか、', swapDo: '相手のコマをもらう', swapThey: 'あなたのコマを取るかもしれません',
+    hintCube: 'キューブを分けて置こう', hintSplit: '層を選んでください', hintCell: 'マスを選んでください', hintDrop: 'マスを選ぶと落下します',
+    size: 'キューブの大きさ', gravity: '重力', on: 'オン', off: 'オフ', about: '{goal}つ並べると勝ち。約{m}分。',
+    view: '視点', cubeView: 'キューブ', horizontal: '水平', front: '正面', side: '側面', layers: '層', layerName: '{view}の{k}層目', dropsTo: '{k}層目まで落ちます',
+    no3d: 'このブラウザでは 3D を表示できないため、各層を平面で表示しています。',
+    youWin: 'あなたの勝ち', wins: '{name} の勝ち', draw: '引き分け', drawDead: 'すべての列がふさがれました。', drawFull: 'キューブがいっぱいになりました。', lineAlt: '勝った列、{from} から {to} まで',
+    again: 'もう一度遊ぶ', backToRoom: 'ルームに戻る', seeBoard: '盤面を見る', result: '結果', waitAgain: 'ホストが次のゲームを始めるのを待っています。',
+    waitRejoin: '{name} の再参加を待っています', waitTitle: 'プレイヤーの再参加を待っています', waitText: '相手が戻ると再開します。ルームに戻るとゲームは終了します。',
+    endGame: 'ゲームを終了', endSure: 'このゲームを終了しますか？', endText: '2人ともルームに戻ります。このゲームは元に戻せません。', keepPlaying: '続ける',
+    notice_ended: '{name} がゲームを終了しました', notice_swap: '{name} が最初のコマをもらいました', notice_back: '{name} がルームに戻りました',
+    leave: '退出', stay: '残る', leaveSure: 'ルームを退出しますか？', leaveText: '10分以内ならホーム画面から戻れます。', leaveLast: 'ほかに誰もいないため、戻るにはルームコードが必要です。',
+    connecting: 'ルームに接続しています…', reconnecting: '接続が切れました。再接続しています…', stepServer: 'ゲームサーバーに接続', stepJoin: 'ルームに参加',
+    attempt: '{n}回目の試行', slow: 'いつもより時間がかかっています。', whyServer: 'ゲームサーバーに接続できません。接続を確認するか、別のネットワークを試してください。', whyRoom: 'サーバーは応答しましたが、ルームが応答しません。ページを再読み込みしてください。',
+    details: '接続の詳細', connInfo: '接続情報', connIntro: '接続中にこのブラウザで起きたことです。参加できない人がいたら、これと相手のレポートを送ってください。',
+    copyReport: 'レポートをコピー', sendReport: 'GitHub に送る', reportCopied: 'レポートをコピーしました', reportNote: '名前やネットワークアドレスは含まれません。送信には GitHub アカウントが必要で、レポートは公開されます。',
+    debug: 'デバッグモード', debugWhat: 'デバッグモードについて', debugOn: 'デバッグ中', getLog: 'デバッグログ',
+    debugInfo: '操作、接続、エラー、各プレイヤーのブラウザを記録します。名前は含みません。ホストが GitHub に保存するまで何も送信されず、保存すると誰でも見られるようになります。',
+    logIntro: 'このルームでの操作、接続、エラーがすべて載っています。保存すると公開されます。',
+    logAll: 'すべて', logLatest: '最新：{name}', logSave: 'GitHub に保存', logDownload: 'ダウンロード', logUpload: 'GitHub のアップロード画面を開く', logLong: 'ログが長すぎて直接渡せません。ダウンロードしてから、GitHub のアップロード画面にドロップしてください。',
+    err_missing: 'このコードのルームは見つかりません。ホストに確認してください。', err_playing: 'このルームはゲーム中です。ホストにルームへ戻ってもらってから参加してください。', err_full: 'このルームにはすでに2人います。',
+    err_removed: 'ホストによってルームから外されました。', err_bad: '参加できませんでした。再読み込みしてもう一度お試しください。', err_picture: 'この画像ファイルは読み込めません。JPG か PNG をお試しください。', err_code: 'ルームコードは英数字5文字です。',
+    rules: [
+      ['目的', 'キューブの端から端まで、まっすぐ1列に並べます。4×4×4 なら4つ、5×5×5 なら5つ。どの向きでもよく、斜めも有効です。'],
+      ['自分の番', 'キューブを分けて、層を選び、マスを選びます。置いたコマは動きません。'],
+      ['重力', 'オンにすると、コマは選んだマスの下にあるいちばん低い空きマスまで落ちます。'],
+      ['コマをもらう', '最初のコマが置かれたら、後攻は自分で置く代わりにそのコマをもらえます。次は先攻の番です。'],
+      ['引き分け', 'すべての列に両方のコマが入るか、キューブがいっぱいになると、引き分けです。'],
+      ['コツ', '攻めを同時に2つ作りましょう。相手が防げるのは1つだけです。'],
+    ],
+  },
 };
 
-export const LANGUAGES = { en: 'English', 'zh-Hant': '繁體中文' };
+export const LANGUAGES = { en: 'English', 'zh-Hant': '繁體中文', ja: '日本語' };
 const KEY = 'tic-tac-cube:lang';
-// Which of our languages suits a browser language such as zh-TW.
-export const matchLanguage = tag => (/^zh\b/i.test(tag) ? 'zh-Hant' : /^en\b/i.test(tag) ? 'en' : null);
+// Which of our languages suits a browser language such as zh-TW or ja-JP.
+export const matchLanguage = tag => (/^zh\b/i.test(tag) ? 'zh-Hant' : /^ja\b/i.test(tag) ? 'ja' : /^en\b/i.test(tag) ? 'en' : null);
 let current = 'en';
 export const language = () => current;
 export function setLanguage(tag, keep = true) {

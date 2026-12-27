@@ -379,13 +379,15 @@ test('every text the page asks for exists, in every language', () => {
     setLanguage('en', false);
     const en = t(k);
     assert.notEqual(en, k, k);
-    setLanguage('zh-Hant', false);
-    if (!['title', 'most'].includes(k)) assert.notDeepEqual(t(k), en, k + ' is not translated');
-    assert.equal(holes(t(k)), holes(en), k);
-    assert.deepEqual(shape(t(k)), shape(en), k);
+    for (const tag of Object.keys(LANGUAGES).slice(1)) {
+      setLanguage(tag, false);
+      if (!['title', 'most'].includes(k)) assert.notDeepEqual(t(k), en, `${k} is not translated, ${tag}`);
+      assert.equal(holes(t(k)), holes(en), `${k}, ${tag}`);
+      assert.deepEqual(shape(t(k)), shape(en), `${k}, ${tag}`);
+    }
   }
   setLanguage('en', false);
-  assert.deepEqual(['zh-TW', 'zh', 'en-GB', 'fr'].map(matchLanguage), ['zh-Hant', 'zh-Hant', 'en', null]);
+  assert.deepEqual(['zh-TW', 'zh', 'ja-JP', 'en-GB', 'fr'].map(matchLanguage), ['zh-Hant', 'zh-Hant', 'ja', 'en', null]);
 });
 
 test('change log: newest first, complete in every language, with builds', () => {
